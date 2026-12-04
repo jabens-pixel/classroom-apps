@@ -695,13 +695,13 @@ section.grade-card { border-top: 4px solid var(--acc); }
 <header class="topbar">
   <button type="button" class="nav-toggle" id="navToggle" aria-label="Open the menu"><svg class="ic" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg></button>
   <div class="brand"><svg class="brand-mark" viewBox="0 0 26 26" fill="none" aria-hidden="true"><path d="M3 20 C8 19 11 15 14 9 C16 5 19 4 23 13" stroke="#E9A94B" stroke-width="2" stroke-linecap="round"/><circle cx="17.5" cy="5.5" r="2.4" fill="#EDE9E1"/></svg><span class="brand-name">Memoir</span><span class="brand-sub">Lead to Climax</span></div>
-  <span class="app-version" title="Current Memoir app build">v2026-10-23a</span>
+  <span class="app-version" title="Current Memoir app build">v2026-11-29a</span>
   <div class="role-switch" role="group" aria-label="Preview as"><button type="button" data-role="student" class="active">Student</button><button type="button" data-role="teacher">Teacher</button></div>
 </header>
 <div class="layout"><aside id="sidebar" aria-label="Memoir sections"></aside><main class="main" id="app"><section class="card boot-card"><h2 class="card-title">Loading Memoir…</h2><p class="muted-note">Connecting to your class and your school Google account.</p></section></main></div>
 <div class="scrim" id="navScrim"></div>
 <div id="modalRoot"></div>
-<script>window.MEMOIR_CLIENT_VERSION = "2026-10-23a";
+<script>window.MEMOIR_CLIENT_VERSION = "2026-11-29a";
 document.getElementById("navScrim").addEventListener("click", function () { document.body.classList.remove("nav-open"); });
 window.addEventListener("unhandledrejection", function (event) {
   try {
@@ -715,6 +715,7 @@ window.addEventListener("unhandledrejection", function (event) {
 <?!= include_('MemoirData'); ?>
 <?!= include_('AppLogic'); ?>
 <?!= include_('BackendClient'); ?>
+<?!= include_('ClosedGuard'); ?>
 <script>
 /* Startup self-check. Each included file stamps window.__MB when it starts and
    again when it finishes, so a missing, misnamed or cut-short file is named

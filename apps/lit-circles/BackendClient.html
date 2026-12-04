@@ -493,7 +493,7 @@ window.__MB.BackendClient = 'loading';
   }
   // This file stamps the release (the badge + the version check), so a release that changes only
   // BackendClient and Code.gs doesn't need the 400 KB Index re-pasted. Keep in step with LC_APP_VERSION.
-  var LCH_RELEASE = '2026-11-05b';
+  var LCH_RELEASE = '2026-12-03a';
   W.LC_CLIENT_VERSION = LCH_RELEASE;
   (function () { var b = document.querySelector('.app-version'); if (b) b.textContent = 'v' + LCH_RELEASE; })();
 
@@ -770,7 +770,7 @@ window.__MB.BackendClient = 'loading';
 
   // ------------------------------------------------------------------ dashboard
   function renderNoClasses() {
-    $('app').innerHTML = '<div class="lch"><section class="lch-hero"><div><span class="lch-eyebrow">Teacher dashboard</span><h2>Create your first class</h2><p>Students join with the class code. Two sections of one course can each have their own class.</p></div></section>' + newClassFormHtml(true) + '</div>';
+    $('app').innerHTML = '<div class="lch"><section class="lch-hero"><div><span class="lch-eyebrow">Teacher dashboard</span><h2>Create your first class</h2><p>Students join with the class code. Two sections of one course can each have their own class.</p></div></section>' + newClassFormHtml(true) + deletedClassesBtn() + '</div>';
   }
   function newClassFormHtml(open) {
     return '<div class="lch-newclass" id="lchNewClass" ' + (open ? '' : 'hidden') + '><div><label for="lchNewName">Class name</label><input id="lchNewName" type="text" placeholder="English 2"></div><div><label for="lchNewPeriod">Period</label><input id="lchNewPeriod" type="text" placeholder="2" style="width:90px"></div><button class="lch-btn primary" data-lch="create-class">Create class</button>' + (open ? '' : '<button class="lch-btn" data-lch="toggle-new-class">Cancel</button>') + '</div>';
@@ -781,7 +781,7 @@ window.__MB.BackendClient = 'loading';
       var on = keyOf(c.classId) === classId();
       return '<button class="lch-pill ' + (on ? 'active' : '') + '" data-lch="class" data-class="' + esc(c.classId) + '" aria-pressed="' + on + '">' + esc(c.className) + (c.period ? '<span class="lch-pill-period" title="Period">' + esc(c.period) + '</span>' : '') + '</button>';
     }).join('');
-    return '<div class="lch-classbar">' + pills + '<button class="lch-btn small" data-lch="toggle-new-class">＋ New class</button><span class="lch-spacer"></span>' + canvasChipHtml() + '</div>' + newClassFormHtml(false);
+    return '<div class="lch-classbar">' + pills + '<button class="lch-btn small" data-lch="toggle-new-class">＋ New class</button>' + deletedClassesBtn() + '<span class="lch-spacer"></span>' + canvasChipHtml() + '</div>' + newClassFormHtml(false);
   }
   function canvasChipHtml() {
     var s = settings(), st = LCH.canvas, cls = 'is-warn', text = 'Canvas: checking…';
@@ -795,7 +795,7 @@ window.__MB.BackendClient = 'loading';
   }
   function heroHtml(d) {
     var c = d.classInfo, s = settings(), open = s.releasedWeeks.slice().sort();
-    return '<section class="lch-hero"><div><span class="lch-eyebrow">Teacher dashboard</span><h2>' + esc(c.className) + (c.period ? '<span class="lch-period">Period ' + esc(c.period) + '</span>' : '') + '</h2><p>' + plural((d.students || []).length, 'student') + ' · Join code <b>' + esc(c.joinCode) + '</b> · ' + (open.length ? 'Open to students: Week ' + open.join(', ') : 'No weeks open to students yet') + '</p></div><div class="lch-hero-actions"><button class="lch-btn small" data-lch="edit-class">Rename / period…</button><button class="lch-btn small" data-lch="standards">Grade 9–10 ELA Standards ↗</button></div></section>';
+    return '<section class="lch-hero"><div><span class="lch-eyebrow">Teacher dashboard</span><h2>' + esc(c.className) + (c.period ? '<span class="lch-period">Period ' + esc(c.period) + '</span>' : '') + '</h2><p>' + plural((d.students || []).length, 'student') + ' · Join code <b>' + esc(c.joinCode) + '</b> · ' + (open.length ? 'Open to students: Week ' + open.join(', ') : 'No weeks open to students yet') + '</p></div><div class="lch-hero-actions"><button class="lch-btn small" data-lch="edit-class">Rename / delete…</button><button class="lch-btn small" data-lch="standards">Grade 9–10 ELA Standards ↗</button></div></section>';
   }
   /** Emails typed into Add students survive repaints and class switches (kept per class). */
   function keepAddEmails() { var t = $('lchAddEmails'), root = t && t.closest('.lch-dash'); if (root) LCH.addEmails[root.getAttribute('data-class')] = t.value; }
@@ -2526,6 +2526,7 @@ window.__MB.BackendClient = 'loading';
       case 'toggle-new-class': var nc = $('lchNewClass'); if (nc) { nc.hidden = !nc.hidden; if (!nc.hidden) $('lchNewName').focus(); } break;
       case 'create-class': createClass(el); break;
       case 'edit-class': editClass(); break;
+      case 'deleted-classes': deletedClasses(); break;
       case 'standards': if (typeof W.openLcStandards === 'function') W.openLcStandards(); break;
       case 'admin': W.showAdminPortal(); break;
       case 'refresh-hub': el.disabled = true; loadHub(classId()).then(function () { paintTiles(); }, function (err) { toast(errMsg(err), true); el.disabled = false; }); break;
@@ -2776,9 +2777,39 @@ window.__MB.BackendClient = 'loading';
       W.loadPlatformBootstrap(function () { W.platform.activeClassId = r.classInfo.classId; W.platform.dashboard = null; W.showTeacherPortal(); });
     }, function (e) { btn.disabled = false; toast(errMsg(e), true); });
   }
+  // 2026-11-25: deleted classes are only hidden; this lists them and brings one back.
+  function deletedClassesBtn() {
+    var n = ((W.platform.bootstrap && W.platform.bootstrap.deletedClasses) || []).length;
+    return n ? '<button class="lch-btn small" data-lch="deleted-classes" title="Classes you deleted. Their work and grades are kept.">Deleted classes (' + n + ')</button>' : '';
+  }
+  function deletedClasses() {
+    var list = (W.platform.bootstrap && W.platform.bootstrap.deletedClasses) || [];
+    modal('<h3>Deleted classes</h3><p>Restoring a class brings it back with all its students, work and grades.</p>' + (list.length ? '<ul style="list-style:none;margin:0 0 12px;padding:0">' + list.map(function (c) {
+      return '<li style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid rgba(0,0,0,.12)"><span><b>' + esc(c.className) + '</b>' + (c.period ? ' · Period ' + esc(c.period) : '') + (c.deletedAt ? ' <small style="opacity:.75">· deleted ' + esc(new Date(c.deletedAt).toLocaleDateString()) + '</small>' : '') + '</span><button class="lch-btn small" data-restore="' + esc(c.classId) + '">Restore</button></li>';
+    }).join('') + '</ul>' : '<p>No deleted classes.</p>') + '<div class="lch-modal-foot"><button class="lch-btn" data-lch="modal-close">Close</button></div>', function (m) {
+      Array.prototype.forEach.call(m.querySelectorAll('[data-restore]'), function (b) {
+        b.addEventListener('click', function () {
+          b.disabled = true; var id = b.getAttribute('data-restore');
+          rpc('restoreLiteratureClass', { classId: id }).then(function () {
+            closeModal(); toast('Class restored.');
+            W.loadPlatformBootstrap(function () { W.platform.dashboard = null; W.loadTeacherDashboard(id); });
+          }, function (e) { b.disabled = false; toast(errMsg(e), true); });
+        });
+      });
+    });
+  }
   function editClass() {
     var c = dash().classInfo;
-    modal('<h3>Class name and period</h3><div class="lch-form-grid"><div><label for="lchEdName">Class name</label><input id="lchEdName" type="text" value="' + esc(c.className) + '"></div><div><label for="lchEdPeriod">Period</label><input id="lchEdPeriod" type="text" value="' + esc(c.period) + '"></div></div><div class="lch-modal-foot"><button class="lch-btn" data-lch="modal-close">Cancel</button><button class="lch-btn primary" id="lchEdSave">Save</button></div>', function (m) {
+    modal('<h3>Class name and period</h3><div class="lch-form-grid"><div><label for="lchEdName">Class name</label><input id="lchEdName" type="text" value="' + esc(c.className) + '"></div><div><label for="lchEdPeriod">Period</label><input id="lchEdPeriod" type="text" value="' + esc(c.period) + '"></div></div><div class="lch-modal-foot"><button class="lch-btn" data-lch="modal-close">Cancel</button><button class="lch-btn primary" id="lchEdSave">Save</button></div><div style="margin-top:20px;padding-top:12px;border-top:1px solid rgba(0,0,0,.15)"><h4 style="margin:0 0 4px">Delete this class</h4><p style="margin:0 0 10px;font-size:.9em;opacity:.8">Hides it from you and your students. Their work and grades are kept, and you can restore it from Deleted classes.</p><button class="lch-btn" id="lchEdDelete">Delete class…</button></div>', function (m) {
+      m.querySelector('#lchEdDelete').addEventListener('click', function (ev) {
+        var b = ev.target;
+        if (b.getAttribute('data-armed') !== '1') { b.setAttribute('data-armed', '1'); b.textContent = 'Click again to delete'; setTimeout(function () { if (b.isConnected) { b.setAttribute('data-armed', '0'); b.textContent = 'Delete class…'; } }, 4000); return; }
+        b.disabled = true; var id = classId();
+        rpc('deleteLiteratureClass', { classId: id }).then(function () {
+          closeModal(); toast('Class deleted. Its work is kept: Deleted classes brings it back.');
+          W.loadPlatformBootstrap(function () { W.platform.activeClassId = ''; W.platform.dashboard = null; W.showTeacherPortal(); });
+        }, function (e) { b.disabled = false; toast(errMsg(e), true); });
+      });
       m.querySelector('#lchEdSave').addEventListener('click', function (ev) {
         var b = ev.target; b.disabled = true; var id = classId();
         rpc('updateLiteratureClass', { classId: id, className: $('lchEdName').value, period: $('lchEdPeriod').value }).then(function () {
@@ -2809,6 +2840,26 @@ window.__MB.BackendClient = 'loading';
     if (!W.confirm(msg)) { sel.value = stu ? stu.groupId || '' : ''; return; }
     teacherCall('teacherMoveLiteratureStudentGroup', { classId: classId(), studentEmail: email, targetGroupId: target }, sel, 'Group updated.');
   }
+  // 2026-12-03a: the Student button (top bar) for a teacher opens the student page of the class that is
+  // open on the dashboard straight away, under the teacher's own account: no sign-in form, join code, name
+  // or group setup (StudentButton.js gives the teacher a practice group for that class). Students and
+  // a teacher with no classes keep the old behaviour.
+  var lchOldStudentPortal = W.showStudentPortal;
+  W.showStudentPortal = function () {
+    var b = W.platform.bootstrap || {}, isT = b.role === 'teacher' || b.role === 'admin';
+    var list = b.classes || [], has = function (id) { return id && list.some(function (c) { return keyOf(c.classId) === keyOf(id); }); };
+    var id = [classId(), b.lastClassId, b.defaultClassId, list[0] && list[0].classId].filter(has)[0];
+    if (!isT || !id) return lchOldStudentPortal.apply(this, arguments);
+    var app = $('app');
+    waitForSaves().then(function () {
+      W.platform.mode = 'student'; W.platform.dashboard = null; W.platform.grading = null; W.platform.activeClassId = id;
+      if (app) app.innerHTML = '<div class="card resume-loading"><span class="spinner"></span><h2>Opening the student page…</h2></div>';
+      return rpc('openLiteratureStudentViewForTeacher', { classId: id });
+    }).then(function (s) {
+      if (W.platform.mode !== 'student') return; // the teacher clicked Teacher again while it opened
+      W.applyLoadedStudentState(s, { forceHome: true });
+    }, function (e) { W.showError(errMsg(e)); if (W.platform.mode === 'student') lchOldStudentPortal.apply(W, []); });
+  };
   function viewAsStudent(email) {
     // The teacher opens the student view for this account (allowed for teachers only).
     W.platform.mode = 'student';

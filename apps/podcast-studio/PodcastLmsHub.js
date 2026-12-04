@@ -68,7 +68,7 @@ function pcHubPush_(ctx, classId, settings, s, meta, rows) {
     hubRows.push({ email: r.email, name: r.name, score: Number(r.score), feedback: r.comment || '' });
   });
   var spec = { title: meta.label, pointsPossible: meta.points, gradingType: 'points', description: pcCanvasDescription_(s, meta.item), published: true };
-  var sched = pcSchedule_(settings, key); if (sched.hasDue) spec.dueAt = sched.dueAt; if (sched.hasUnlock) spec.unlockAt = sched.unlockAt;
+  var sched = pcSchedule_(settings, key); if (sched.hasDue) spec.dueAt = sched.dueAt; if (sched.hasUnlock) spec.unlockAt = sched.unlockAt; if (sched.hasLock) spec.lockAt = sched.lockAt;
   // A new assignment goes into its module (unit default, week, or its own choice).
   var prevLink = (c.assignments || {})[key] || {}, wantM = pcWantModule_(c, key, meta.item.week);
   if (!prevLink.assignmentId && wantM.moduleId) spec.placementId = wantM.moduleId;

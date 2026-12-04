@@ -53,7 +53,7 @@ var RW_STUDENT_DOMAIN = '';
 //   3. Put both back to '' when you're done. The student reloads the page.
 var RESTORE_STUDENT = '';
 var RESTORE_ROW = '';
-var RW_APP_VERSION = '2026-10-23b';
+var RW_APP_VERSION = '2026-11-25a';
 
 // ====== TOOL PAGE ======
 var TOOL_FILE = 'VocabTool';
@@ -104,7 +104,10 @@ function doGet(e) {
   var t = HtmlService.createTemplateFromFile(TOOL_FILE);
   t.rootDataJson = JSON.stringify(rwWeeks_()).replace(/</g, '\\u003c');
   t.appVersion = RW_APP_VERSION;
-  return t.evaluate()
+  var out = t.evaluate();
+  // 2026-11-12: "Closed to new work" banner + read-only boxes (ClosedGuard.html), added after the page.
+  try { out.append(HtmlService.createHtmlOutputFromFile('ClosedGuard').getContent()); } catch (e) {}
+  return out
     .setTitle('Vocabulary Root Word Study')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
@@ -152,7 +155,22 @@ function rwAppUrl_() { try { return ScriptApp.getService().getUrl() || ''; } cat
 
 // ---------- sheets ----------
 
-function rwSs_() { if (!RW_X_.ss) RW_X_.ss = SpreadsheetApp.getActiveSpreadsheet(); return RW_X_.ss; }
+// 2026-11-12: the Marking Inbox runs this app as a library, where there is no "active" spreadsheet.
+// When the app runs normally it remembers its sheet's id (once), and the library falls back to it.
+var RW_SHEET_ID_PROP = 'RW_SHEET_ID';
+function rwSs_() {
+  if (RW_X_.ss) return RW_X_.ss;
+  var active = null; try { active = SpreadsheetApp.getActiveSpreadsheet(); } catch (e) { active = null; }
+  var p = PropertiesService.getScriptProperties();
+  if (active) {
+    try { if (p.getProperty(RW_SHEET_ID_PROP) !== active.getId()) p.setProperty(RW_SHEET_ID_PROP, active.getId()); } catch (e2) {}
+    RW_X_.ss = active; return active;
+  }
+  var id = p.getProperty(RW_SHEET_ID_PROP);
+  if (!id) throw new Error('Root Word Study hasn’t been opened since the Marking Inbox update. Open the app once, then refresh the inbox.');
+  RW_X_.ss = SpreadsheetApp.openById(id);
+  return RW_X_.ss;
+}
 
 /** Opens a tab, creating it (with bold, frozen headers) or adding any missing columns at the END. */
 function rwSheet_(name, headers) {
@@ -258,6 +276,7 @@ function saveData(data) {
   var email = rwCurrentEmail_();
   if (!email) return { ok: false, error: "Couldn't verify your Google sign-in. Make sure you're logged into your school Google account." };
   if (!rwDomainOk_(email)) return { ok: false, error: rwWrongDomainMsg_(email) };
+  if (rwStudentClosed_(email)) return { ok: false, closed: true, error: RW_CLOSED_MSG_ }; // Closing.js (2026-11-12)
   return handleSave_(email, data || {});
 }
 
@@ -868,6 +887,7 @@ function getMyQuizzes() {
 function startWeekQuiz(payload) {
   payload = payload || {};
   var email = rwRequireStudentEmail_();
+  rwAssertStudentOpen_(email); // Closed to new work (Closing.js, 2026-11-12)
   rwEnsurePlatform_();
   var week = rwWeekById_(payload.weekId), access = rwQuizAccess_(email, week.id);
   var rows = rwAttemptRows_(email, week.id), sh = rwQuizSheet_(), st = rwAttemptStats_(rows);
@@ -912,6 +932,7 @@ function startWeekQuiz(payload) {
 function answerQuizQuestion(payload) {
   payload = payload || {};
   var email = rwRequireStudentEmail_();
+  rwAssertStudentOpen_(email); // Closed to new work (Closing.js, 2026-11-12)
   var sh = rwQuizSheet_(), rows = rwFindRows_(sh, 'AttemptId', String(payload.attemptId || ''));
   if (!rows.length) throw new Error('That quiz wasn’t found. Reload the page.');
   var rec = rwReadRow_(sh, rows[0]);

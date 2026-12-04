@@ -1160,7 +1160,7 @@ body.role-admin .hub-lab-card .mini-chip.hub-badge-tomark{background:#fbe3e4!imp
       backend.user = { email: data.email, name: data.name, role: data.role, status: data.accessStatus };
       backend.rosterName = data.rosterName || "";
       backend.nameNeedsCompleting = !!data.nameNeedsCompleting;
-      backend.classes = data.classes || [];
+      backend.classes = data.classes || []; backend.deletedClasses = data.deletedClasses || [];
       backend.activeClassId = data.activeClassId || safeLSGet("shortStoryActiveClass") || (backend.classes[0] || {}).classId || "";
       backend.rememberedClass = data.activeClassId || "";
       backend.access = data.access || [];
@@ -1352,12 +1352,12 @@ body.role-admin .hub-lab-card .mini-chip.hub-badge-tomark{background:#fbe3e4!imp
   manage = function () {
     if (!backend.enabled) return original.manage();
     if (!backend.classes.length)
-      return `<div class="teacher-dashboard-shell"><div class="sectionhead teacher-dashboard-title"><div><span class="eyebrow">Short Story Lab · Teacher Console</span><h2>Teacher Dashboard</h2><p>Manage classes, release work, review student writing, and move grades into Canvas.</p></div></div><div class="backend-banner teacher-console-hero"><div><span class="teacher-console-kicker">Welcome</span><strong>${esc(backend.user.name)}</strong><small>Your teacher access is active. Create your first class to begin.</small></div></div>${createClassCard()}</div>`;
+      return `<div class="teacher-dashboard-shell"><div class="sectionhead teacher-dashboard-title"><div><span class="eyebrow">Short Story Lab · Teacher Console</span><h2>Teacher Dashboard</h2><p>Manage classes, release work, review student writing, and move grades into Canvas.</p></div></div><div class="backend-banner teacher-console-hero"><div><span class="teacher-console-kicker">Welcome</span><strong>${esc(backend.user.name)}</strong><small>Your teacher access is active. Create your first class to begin.</small></div></div>${createClassCard()}${deletedClassesButton_()}</div>`;
     let dash = backend.dashboard;
     let klass = currentClass();
     let classSwitcher = `<div class="class-switch-row">${backend.classes
-      .map((c) => `<span class="class-pill-wrap"><button class="class-pill ${c.classId === backend.activeClassId ? "active" : ""}" data-classid="${c.classId}" title="${esc(c.period || "")} · Code ${esc(c.joinCode)}">${esc(c.className)}</button><button class="pill-icon-btn classEditBtn" data-classid="${c.classId}" title="Edit ${esc(c.className)}">✎</button><button class="pill-icon-btn classDeleteBtn" data-classid="${c.classId}" title="Delete ${esc(c.className)}">🗑</button></span>`)
-      .join("")}<button class="btn" id="toggleNewClass">+ New Class</button></div><div id="newClassPanel" class="hide">${createClassCard()}</div>`;
+      .map((c) => `<span class="class-pill-wrap"><button class="class-pill ${c.classId === backend.activeClassId ? "active" : ""}" data-classid="${c.classId}" title="${esc(c.period || "")} · Code ${esc(c.joinCode)}">${esc(c.className)}</button><button class="pill-icon-btn classEditBtn" data-classid="${c.classId}" title="Edit ${esc(c.className)}">✎</button><button class="pill-icon-btn classDeleteBtn" data-classid="${c.classId}" title="Delete ${esc(c.className)}: hides it from you and your students; work and grades are kept and you can restore it">🗑</button></span>`)
+      .join("")}<button class="btn" id="toggleNewClass">+ New Class</button>${deletedClassesButton_()}</div><div id="newClassPanel" class="hide">${createClassCard()}</div>`;
     if (!dash && backend.activeClassId) return `<div class="teacher-dashboard-shell"><div class="sectionhead teacher-dashboard-title"><div><span class="eyebrow">Short Story Lab · Teacher Console</span><h2>Teacher Dashboard</h2></div></div>${classSwitcher}<div class="teacher-loading-card"><span class="teacher-loading-mark">✦</span><p class="toolbar-note">Loading this class…</p></div></div>`;
     let hub = dash ? gradingHubCard() : "";
     let settingsCard = dash ? `<div class="card teacher-settings-card"><div class="teacher-card-heading"><span class="teacher-card-icon">⚙</span><div><span class="eyebrow">Class controls</span><h3>Class Settings</h3></div></div><label class="teacher-setting-toggle"><input id="resourceToggle" type="checkbox" ${state.teacherResources ? "checked" : ""}> <span>Show enrichment resources to students</span></label></div>` : "";
@@ -3727,6 +3727,41 @@ body.role-admin .hub-lab-card .mini-chip.hub-badge-tomark{background:#fbe3e4!imp
       } catch (e) { msg.textContent = e.message; }
     };
   }
+  // 2026-11-25: deleted classes are only hidden; this lists them and brings one back.
+  function deletedClassesButton_() {
+    let n = (backend.deletedClasses || []).length;
+    return n ? `<button class="btn" id="deletedClassesBtn" title="Classes you deleted. Their work and grades are kept.">Deleted classes (${n})</button>` : "";
+  }
+  function deletedClassesListHtml_(list) {
+    if (!list || !list.length) return `<p class="muted">No deleted classes.</p>`;
+    return `<ul style="list-style:none;margin:0 0 12px;padding:0">${list.map((c) => `<li style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid rgba(0,0,0,.12)"><span><strong>${esc(c.className)}</strong>${c.period ? " · " + esc(c.period) : ""}${c.deletedAt ? ` <small class="muted">· deleted ${esc(new Date(c.deletedAt).toLocaleDateString())}</small>` : ""}</span><button class="btn restoreClassBtn" data-classid="${esc(c.classId)}">Restore</button></li>`).join("")}</ul>`;
+  }
+  function openDeletedClasses() {
+    let root = document.getElementById("modalRoot");
+    let draw = () => {
+      root.innerHTML = `<div class="modal"><div class="modalbox"><h3>Deleted classes</h3><p class="muted">Restoring a class brings it back with all its students, work and grades.</p><div id="deletedClassesList">${deletedClassesListHtml_(backend.deletedClasses)}</div><p id="deletedClassesMsg" class="muted"></p><div class="row"><button class="btn" id="closeDeletedClasses">Close</button></div></div></div>`;
+      document.getElementById("closeDeletedClasses").onclick = () => (root.innerHTML = "");
+      root.querySelectorAll(".restoreClassBtn").forEach((btn) => {
+        btn.onclick = async () => {
+          btn.disabled = true;
+          try {
+            let r = await rpc("restoreClass", { classId: btn.dataset.classid });
+            backend.classes = r.classes || backend.classes;
+            backend.deletedClasses = r.deleted || [];
+            root.innerHTML = "";
+            backend.dashboard = null;
+            loadDashboard(r.classId);
+          } catch (e) {
+            btn.disabled = false;
+            let msg = document.getElementById("deletedClassesMsg");
+            if (msg) msg.textContent = e.message;
+          }
+        };
+      });
+    };
+    draw();
+    rpc("getDeletedClasses", {}).then((r) => { backend.deletedClasses = r.deleted || []; if (document.getElementById("deletedClassesList")) draw(); }).catch(() => {});
+  }
   function armDeleteButton(b) {
     b.textContent = "Confirm?"; b.dataset.armed = "1"; b.classList.add("confirm-armed");
     clearTimeout(b._armTimer);
@@ -3738,6 +3773,7 @@ body.role-admin .hub-lab-card .mini-chip.hub-badge-tomark{background:#fbe3e4!imp
     try {
       await rpc("archiveClass", { classId });
       backend.classes = backend.classes.filter((c) => c.classId !== classId);
+      rpc("getDeletedClasses", {}).then((r) => { backend.deletedClasses = r.deleted || []; render(); }).catch(() => {});
       delete backend.dashboardCache[classId];
       if (backend.activeClassId === classId) {
         let next = (backend.classes[0] || {}).classId || "";
@@ -4243,6 +4279,8 @@ body.role-admin .hub-lab-card .mini-chip.hub-badge-tomark{background:#fbe3e4!imp
     document.querySelectorAll(".class-pill").forEach((b) => (b.onclick = () => loadDashboard(b.dataset.classid)));
     document.querySelectorAll(".classEditBtn").forEach((b) => (b.onclick = () => openEditClass(b.dataset.classid)));
     document.querySelectorAll(".classDeleteBtn").forEach((b) => { b.onclick = () => { if (b.dataset.armed === "1") confirmDeleteClass(b, b.dataset.classid); else armDeleteButton(b); }; });
+    let deletedBtn = document.getElementById("deletedClassesBtn");
+    if (deletedBtn) deletedBtn.onclick = openDeletedClasses;
     let toggleNew = document.getElementById("toggleNewClass");
     if (toggleNew) toggleNew.onclick = () => { let p = document.getElementById("newClassPanel"); if (p) p.classList.toggle("hide"); };
     let ref = document.getElementById("refreshRoster");
@@ -6019,4 +6057,31 @@ body.role-admin .hub-lab-card .mini-chip.hub-badge-tomark{background:#fbe3e4!imp
 })();
 
 __MB.BackendClient = 'ok';
+</script>
+
+<script>
+// 2026-11-18 (the 2026-11-12 cross-app rule, from Podcast Studio): the "Find a student" bar no longer follows you
+// down the grading screen, where it covered the work being marked. Once it has scrolled away, "⌕ Find" (bottom
+// right) takes you back up to it; "/" still jumps there too.
+(function () {
+  if (document.getElementById("gsFindStyles")) return;
+  var st = document.createElement("style"); st.id = "gsFindStyles";
+  st.textContent = ".grade-search-bar{position:static!important;top:auto!important}" +
+    ".gs-find-btn{position:fixed;right:170px;bottom:18px;z-index:800;padding:10px 16px;border:1px solid #cfc6b8;border-radius:999px;background:#fffdf8;color:#1f2937;font:inherit;font-size:14px;font-weight:800;box-shadow:0 6px 18px rgba(20,30,60,.22);cursor:pointer}" +
+    ".gs-find-btn:hover,.gs-find-btn:focus-visible{background:#23345f;color:#fff;border-color:#23345f}.gs-find-btn[hidden]{display:none}" +
+    "@media (max-width:640px){.gs-find-btn{right:auto;left:14px}}@media print{.gs-find-btn{display:none}}";
+  document.head.appendChild(st);
+  var b = document.createElement("button"); b.type = "button"; b.id = "gsFindBtn"; b.className = "gs-find-btn"; b.hidden = true;
+  b.textContent = "⌕ Find"; b.title = "Find a student (or press /)"; b.setAttribute("aria-label", "Find a student");
+  b.onclick = function () { var box = document.getElementById("gradeSearch"); if (!box) return; box.scrollIntoView({ block: "center" }); box.focus(); if (box.select) box.select(); };
+  document.body.appendChild(b);
+  function update() {
+    var box = document.getElementById("gradeSearch"), bar = box && box.closest(".grade-search-bar");
+    var focus = !!document.querySelector(".batch-row.focus-mode");
+    b.hidden = !(bar && !focus && bar.getBoundingClientRect().bottom < 0);
+  }
+  window.addEventListener("scroll", update, { passive: true });
+  document.addEventListener("click", function () { setTimeout(update, 60); });
+  setInterval(update, 1500);
+})();
 </script>

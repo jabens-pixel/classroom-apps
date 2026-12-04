@@ -118,7 +118,7 @@ var GEMINI_MODEL = 'gemini-3.7-flash';
 // Bump on every release: here, LCH_RELEASE at the top of BackendClient.html (it sets the badge and
 // LC_CLIENT_VERSION, so Index.html only needs re-pasting when Index itself changes) and
 // FILE_FINGERPRINTS.release at the bottom of this file.
-var LC_APP_VERSION = '2026-11-06b';
+var LC_APP_VERSION = '2026-12-03a';
 var LC_LIVE_VERSION_PROP = 'LC_LIVE_APP_VERSION';
 
 var SHEET_NAMES = { GROUPS: 'Groups', WORK: 'WeeklyWork', DRAFTS: 'WeeklyDrafts', PEER: 'PeerAssessments', HISTORY: 'BookHistory', REFLECT: 'Reflections', RESUME: 'StudentResume', SELF: 'DiscussionSelfAssessments', STEP: 'StepDrafts', BACKUP: 'WorkBackups', WSTATS: 'WritingStats', AWAY: 'DiscussionAway' };
@@ -162,7 +162,7 @@ function doGet(e) {
  *  the 400 KB Index.html. WritingStats (per-box writing stats) and WritingFocus (focus mode for Step 1
  *  writing) ride along too. Checklists (the Step 1 writing checklists) and SaveGuard (keeps student
  *  writing safe: stale tabs, unsaved text, Steps 2 and 4 drafts) ride along with BackendClient. */
-var LC_INCLUDE_WITH = {"BackendClient": ["Checklists","SaveGuard","StrategyArt","WritingStats","WritingFocus","ReadingQuiz","DiscussionDeck","DiscussionAway","CommentBank","WeekDueDates","Bullets","MarkStyle","HungerGames"]};
+var LC_INCLUDE_WITH = {"BackendClient": ["Checklists","SaveGuard","StrategyArt","WritingStats","WritingFocus","ReadingQuiz","DiscussionDeck","DiscussionAway","CommentBank","WeekDueDates","Bullets","MarkStyle","HungerGames","ClosedGuard"]};
 
 /** Splices another HTML file into Index. A missing file becomes a visible warning, not a blank page. */
 function include_(name) {
@@ -537,7 +537,12 @@ function lcActingEmail_(email, write) {
   var e = normEmail_(email);
   if (!e) throw new Error('Missing student email.');
   var session = lcCurrentEmail_();
-  if (!session || session === e) return e;
+  if (!session || session === e) {
+    // Closed to new work (Closing.js, 2026-11-12): a student whose classes are all closed can read but not
+    // write. Only write === true is refused: keepWorkCopy ('keep') and the student's name ('name') still work.
+    if (write === true && session && lcStudentClosed_(e)) throw new Error(LC_CLOSED_MSG);
+    return e;
+  }
   var u = lcUser_(session);
   if (u && String(u.Status) === 'active' && ['teacher', 'admin'].indexOf(String(u.Role)) >= 0) {
     // A teacher looking at a real student's pages can read them but never save over the student's
@@ -1208,7 +1213,7 @@ function lcClearStepDraft_(groupId, email, week, kind, now) {
  *  device) is filed in WorkBackups, so the teacher can always bring it back. Never throws. */
 function keepWorkCopy(email, week, kind, data) {
   try {
-    email = lcActingEmail_(email, true); week = lcWeek_(week);
+    email = lcActingEmail_(email, 'keep'); week = lcWeek_(week);
     kind = ['draft', 'plan', 'reflection', 'step-plan', 'step-reflection', 'peer'].indexOf(String(kind)) >= 0 ? String(kind) : 'draft';
     data = data && typeof data === 'object' ? data : {};
     // a Step 1 copy arrives as { prepType, choices, data }: file it the way Step 1 rows are kept
@@ -1838,6 +1843,7 @@ function lcNormalizeClassSettings_(value) {
   // Reading Quiz: which weeks have "Quiz open now" on, and when each was last opened
   Object.keys(raw.quizOpen || {}).forEach(function (k) { if (raw.quizOpen[k] && Number(k) >= 1 && Number(k) <= 4) d.quizOpen[String(Number(k))] = true; });
   d.quizOpenedAt = Object.assign({}, raw.quizOpenedAt || {});
+  if (raw.closed && raw.closed.at) d.closed = { at: String(raw.closed.at), by: String(raw.closed.by || '') }; // Closing.js (2026-11-12)
   return d;
 }
 /** { 'w1_submission': dueAt, ... } — each step's due date from "Week N · Due dates & Canvas" (or Canvas). */
@@ -1921,7 +1927,7 @@ function lcNameSuggestion_(email) {
 function setMyLiteratureName(payload) {
   payload = payload || {};
   lcEnsurePlatform_();
-  var email = lcActingEmail_(payload.email || lcCurrentEmail_(), true);
+  var email = lcActingEmail_(payload.email || lcCurrentEmail_(), 'name');
   var name = lcCleanNamePart_(payload.firstName, 'first name') + ' ' + lcCleanNamePart_(payload.lastName, 'last name');
   var updated = 0;
   withLock_(function () {
@@ -1958,7 +1964,7 @@ function getLiteratureBootstrap() {
     });
   }
   var needsName = role === 'student' && !!email && lcNeedsName_(email);
-  return { ok: true, email: email, name: (u && u.Name) || lcNameFromEmail_(email), role: role, classes: classes, needsName: needsName, nameSuggest: needsName ? lcNameSuggestion_(email) : null, rubrics: LC_RUBRICS, appVersion: lcLiveAppVersion_(), serverBuild: LC_APP_VERSION, lastClassId: (role === 'teacher' || role === 'admin') ? lcTeacherLastClass_(email) : '', defaultClassId: (role === 'teacher' || role === 'admin') ? lcBusiestClass_(classes) : '' };
+  return { ok: true, email: email, name: (u && u.Name) || lcNameFromEmail_(email), role: role, classes: classes, deletedClasses: (role === 'teacher' || role === 'admin') ? lcDeletedClasses_(email, role === 'admin') : [], needsName: needsName, nameSuggest: needsName ? lcNameSuggestion_(email) : null, rubrics: LC_RUBRICS, appVersion: lcLiveAppVersion_(), serverBuild: LC_APP_VERSION, lastClassId: (role === 'teacher' || role === 'admin') ? lcTeacherLastClass_(email) : '', defaultClassId: (role === 'teacher' || role === 'admin') ? lcBusiestClass_(classes) : '' };
 }
 
 // 2026-10-18f: the teacher dashboard opens on the class the teacher had open last (on any device),
@@ -2038,10 +2044,34 @@ function updateLiteratureClass(payload) {
     if (payload.active != null) row.Active = !!payload.active;
     if (payload.settings != null) {
       var s = lcNormalizeClassSettings_(payload.settings);
+      delete s.closed; // only setLiteratureClassClosed changes it (a dashboard's older copy must not undo the Marking Inbox switch)
       Object.keys(s).forEach(function (k) { settings[k] = s[k]; });
     }
   });
   return { ok: true };
+}
+// 2026-11-25: Delete class only hides it (Active false) from the teacher and the students. Every student's work, grade and
+// Canvas link stays, and Restore brings the class back as it was.
+function lcDeletedClasses_(email, all) {
+  return lcSheetObjects_(LC_PLATFORM_SHEETS.CLASSES).filter(function (c) { return c.ClassId && !lcTruth_(c.Active) && (all || normEmail_(c.TeacherEmail) === email); }).map(function (c) {
+    var u = c.UpdatedAt; return { classId: String(c.ClassId), className: String(c.ClassName || ''), period: cellToText_(c.Period), deletedAt: u instanceof Date ? u.toISOString() : String(u || '') };
+  });
+}
+function deleteLiteratureClass(payload) {
+  payload = payload || {}; var id = String(payload.classId || '');
+  lcRequireClass_(id);
+  lcUpdateClassRow_(id, function (row) { row.Active = false; });
+  return { ok: true };
+}
+function restoreLiteratureClass(payload) {
+  payload = payload || {}; var id = String(payload.classId || '');
+  var t = lcRequireClass_(id);
+  lcUpdateClassRow_(id, function (row) { row.Active = true; });
+  return { ok: true, classId: id, deleted: lcDeletedClasses_(t.email, t.role === 'admin') };
+}
+function getDeletedLiteratureClasses() {
+  var t = lcRequireTeacher_();
+  return { ok: true, deleted: lcDeletedClasses_(t.email, t.role === 'admin') };
 }
 
 function joinLiteratureClass(payload) {
@@ -3637,7 +3667,7 @@ function teacherRestoreLiteratureArchive(payload){
 // Regenerate FILE_FINGERPRINTS with Node every release.
 // ============================================================================
 var FILE_FINGERPRINTS = {
-  "release": "2026-11-06b",
+  "release": "2026-12-03a",
   "files": {
     "Index": {
       "chars": 414764,
@@ -3645,9 +3675,9 @@ var FILE_FINGERPRINTS = {
       "md5ws": "e562cd2d21ed74acc9f6cc0b353808d5"
     },
     "BackendClient": {
-      "chars": 292221,
-      "md5": "d32113e4723113d536af29da0816eba2",
-      "md5ws": "0d5dbe8e27be498c54ac88be510cef3e"
+      "chars": 296991,
+      "md5": "f72a2a12bd046507b462912b1ed16fe2",
+      "md5ws": "d01b72cdf261e3c42cf5feef808a5cca"
     },
     "Checklists": {
       "chars": 37708,
@@ -3718,6 +3748,11 @@ var FILE_FINGERPRINTS = {
       "chars": 232280,
       "md5": "dad179517742439f77438553b0295dfa",
       "md5ws": "3728d5708c6815961a48cd70fec62c28"
+    },
+    "ClosedGuard": {
+      "chars": 5101,
+      "md5": "c8fa8ccd558615baa71db8ac7e6ecff2",
+      "md5ws": "8d28a69f18fe9f785f3daae484ba3dfd"
     }
   }
 };

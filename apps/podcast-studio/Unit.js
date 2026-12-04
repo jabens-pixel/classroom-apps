@@ -96,8 +96,12 @@ function pcCanva_(settings) { return Object.assign({}, PC_CANVA_DEFAULTS, settin
 function getStudentHome(payload) {
   payload = payload || {}; var classId = String(payload.classId || ''), me = pcActing_(classId, payload.as, false);
   var settings = pcSettingsOf_(me.klass), s = pcStudyOf_(classId);
+  if (settings.canvas && settings.canvas.courseId) {   // a due date changed in Canvas shows here too (at most one Canvas read per class every 5 minutes)
+    var ds = pcDateSyncQuiet_(classId, '');
+    if (ds.fromCanvas.length) { var k2 = pcClass_(classId); if (k2) { me.klass = k2; settings = pcSettingsOf_(k2); } }
+  }
   var out = { ok: true, serverNow: new Date().toISOString(), today: pcToday_(), klass: pcPublicClass_(me.klass, false),
-    me: { email: me.email, name: me.name, readOnly: !!me.readOnly, demo: !!me.demo, teacherSelf: !!me.teacherSelf },
+    me: { email: me.email, name: me.name, readOnly: !!me.readOnly, demo: !!me.demo, teacherSelf: !!me.teacherSelf, closed: !!me.closed },
     unitTitle: PC_UNIT_TITLE, units: [], status: {}, grades: {}, resume: null, library: PC_LIBRARY, parts: PC_PARTS, canva: pcCanva_(settings),
     processAssignment: PC_PROCESS_ASSIGNMENT, finalRubric: PC_FINAL_RUBRIC, show: null };
   s.units.forEach(function (u) { var su = pcStudentUnit_(s, u, settings, me.teacherSelf); if (su) out.units.push(su); });
@@ -139,10 +143,38 @@ function pcStudentStatus_(classId, email) {
 function pcGradeOut_(r) {
   return { score: r.Score === '' || r.Score == null ? null : Number(r.Score), excluded: pcTruthy_(r.Excluded), comment: pcCellText_(r.Comment), gradedAt: pcIso_(r.GradedAt), criteria: pcParse_(r.CriteriaJson, {}) || {} };
 }
+/**
+ * What the student sees of their marks (2026-11-09a, the 2026-10-22 cross-app rule): in a class linked to Canvas,
+ * only what was PUSHED -- the score Canvas has (CanvasPostedScore), and the comment, criteria and highlight notes
+ * only while they are the version that was posted (CanvasCommentFp = the fingerprint of that exact comment). A class
+ * that isn't linked to Canvas shows marks live, as before. Exclusions always show (they aren't a mark).
+ * Highlight notes ride along as g.notes: [{id, field, s, e, q, pre, suf, note, done}].
+ */
 function pcStudentGrades_(classId, email) {
   pcEnsureScale7_();
-  var out = {}, sh = pcSheet_('Grades');
-  pcReadRows_(sh, pcFindRowNums_(sh, 'Email', email)).filter(function (r) { return String(r.ClassId) === String(classId); }).forEach(function (r) { out[String(r.ItemKey)] = pcGradeOut_(r); });
+  var out = {}, raw = {}, sh = pcSheet_('Grades');
+  pcReadRows_(sh, pcFindRowNums_(sh, 'Email', email)).filter(function (r) { return String(r.ClassId) === String(classId); }).forEach(function (r) { out[String(r.ItemKey)] = pcGradeOut_(r); raw[String(r.ItemKey)] = r; });
+  var notes = {}; try { notes = pcNotesForStudent_(classId, email); } catch (e) { notes = {}; }
+  var klass = pcClass_(classId), settings = klass ? pcSettingsOf_(klass) : {}, cv = settings.canvas || {};
+  if (!cv.courseId) {
+    Object.keys(notes).forEach(function (k) { out[k] = out[k] || { score: null, excluded: false, comment: '', gradedAt: '', criteria: {} }; out[k].notes = notes[k]; });
+    return out;
+  }
+  var items = {}; try { pcItems_(pcStudyOf_(classId)).forEach(function (it) { items[it.key] = it; }); } catch (e) {}
+  var keys = {}; Object.keys(out).concat(Object.keys(notes)).forEach(function (k) { keys[k] = true; });
+  Object.keys(keys).forEach(function (k) {
+    var r = raw[k], g = out[k] || { score: null, excluded: false, comment: '', gradedAt: '', criteria: {} }, item = items[k];
+    if (!item || item.kind === 'quiz') { out[k] = g; return; }   // a quiz scores itself in the app; its grade row only carries an exclusion
+    var posted = r ? String(pcCellText_(r.CanvasPostedScore)).replace(/^'/, '').trim() : '';
+    var ps = posted === '' || !isFinite(Number(posted)) ? null : Number(posted);
+    var fp = r ? String(r.CanvasCommentFp || '') : '';
+    var live = g.excluded ? null : g.score;
+    // Nothing to push yet (not scored, or not graded for this class): Push never sends it, so it shows live, as before.
+    if (live === null || live === undefined || (settings.noGrade || {})[k]) { out[k] = Object.assign({}, g, { notes: notes[k] || [] }); return; }
+    var cmt = pcCanvasComment_(item, { comment: g.comment, criteria: g.criteria }, live, g.excluded, notes[k]);
+    var current = !!fp && !!cmt && fp === pcFp_(cmt);
+    out[k] = { score: g.excluded ? null : ps, excluded: g.excluded, comment: current ? g.comment : '', gradedAt: g.gradedAt, criteria: current ? g.criteria : {}, notes: current ? (notes[k] || []) : [], posted: true };
+  });
   return out;
 }
 function pcHasWriting_(v, depth) {
@@ -187,7 +219,7 @@ function pcSelfSpec_(a, settings, key) {
   if (settings && key && (settings.noGrade || {})[key]) return null;
   var gt = pcGradeType_(a);
   if (gt === 'rubric') return { type: 'rubric', scores: pcRubricOf_(a).map(function (b) { return Number(b.score); }) };
-  if (gt === 'criteria') return { type: 'criteria', crit: PC_FINAL_RUBRIC.map(function (c) { return { id: c.id, label: c.label, scores: c.bands.map(function (b) { return Number(b.score); }) }; }) };
+  if (gt === 'criteria') return { type: 'criteria', crit: PC_FINAL_RUBRIC.filter(function (c) { return c.selfAssess !== false; }).map(function (c) { return { id: c.id, label: c.label, scores: c.bands.map(function (b) { return Number(b.score); }) }; }) };
   return null;
 }
 function pcCleanSelf_(a, self) {
@@ -262,12 +294,14 @@ function getStudentItem(payload) {
   if (it.form === 'lesson') return out;
   if (it.form === 'quiz') out.quiz = pcQuizForStudent_(classId, me.email, n, it.act);
   else if (it.form === 'discussion') {
-    out.discussion = pcDiscussionFor_(classId, n, it.act.id, me.email, false);
+    out.discussion = pcDiscussionOut_(classId, n, it.act, me);
+    if (it.act.listening) out.party = pcPartyFor_(classId, me, !me.readOnly && !me.teacherSelf);
     if (pcSelfSpec_(it.act)) { var sr = pcWorkRow_(classId, me.email, n, it.act.id), sd = pcParseChunks_(sr, 'DataJson', 3); out.selfWork = { self: sd._unreadable ? null : (sd.self || null), updatedAt: sr ? pcIso_(sr.UpdatedAt) : '' }; }
   }
   else {
     var r = pcWorkRow_(classId, me.email, n, it.act.id), d = pcParseChunks_(r, 'DataJson', 3);
     out.data = d._unreadable ? null : d; out.unreadable = !!d._unreadable;
+    if (it.act.id === PC_PARTY_SRC.cover.act && n === PC_PARTY_SRC.cover.week) out.coverImg = pcCoverOf_(classId, me.email);
     out.updatedAt = r ? pcIso_(r.UpdatedAt) : ''; out.submittedAt = r ? pcIso_(r.SubmittedAt) : '';
     out.subFp = r ? String(r.SubFp || '') : ''; out.fp = pcFp_(pcStable_(pcWorkPayload_(d)));
     out.stats = pcStatsOf_(classId, me.email, it.key);
@@ -317,6 +351,7 @@ function saveWork(payload) {
   var data = pcCleanWork_(it.act, payload.data, payload.submit === true), json = JSON.stringify(data), actId = it.act.id;
   if (json.length > PC_CHUNK * 3) throw new Error('This is too long to save (' + Math.round(json.length / 1000) + 'k characters). Please shorten it. Nothing was changed.');
   var submit = payload.submit === true, base = String(payload.base || ''), result = null;
+  var sentSelf = !!(payload.data && typeof payload.data === 'object' && Object.prototype.hasOwnProperty.call(payload.data, 'self'));
   pcUserLock_(function () {
     pcUpsert_('Work', 'Email', { ClassId: classId, Email: me.email, Week: n, Kind: actId }, function (r, now) {
       if (r) {
@@ -332,13 +367,22 @@ function saveWork(payload) {
         }
         pcBackup_(classId, me.email, n, actId, prevJson, json, '');
         // A page that didn't send a self-assessment (an older tab) never wipes the one already saved.
-        if (!data.self && prev.self && pcSelfSpec_(it.act)) { data.self = prev.self; json = JSON.stringify(data); }
+        // 2026-11-09a: kept even where the activity no longer asks for one (self-assessment became opt-in), so nothing a student wrote is dropped.
+        if (!data.self && prev.self) { data.self = prev.self; json = JSON.stringify(data); }
       }
-      if (submit) { var sm = pcSelfMissing_(it.act, data.self, it.settings, it.key); if (sm) throw new Error('Before you turn this in, score yourself on the rubric: ' + sm + '. Nothing was turned in (your writing is still on this screen).'); }
+      if (submit) {
+        var sm = pcSelfMissing_(it.act, data.self, it.settings, it.key);
+        // A page opened before the Score yourself rubric existed (2026-11-06a) sends no self-assessment at all and has
+        // no panel to fill in. Tell that student to refresh, in words the old page shows on its save line (it lists
+        // "could not be read" as a plain message), instead of asking for a rubric their page can't show.
+        if (sm && !sentSelf) throw new Error('Your Score yourself rubric could not be read because this page is an older version of Podcast Studio. Your writing is saved. Refresh this page, then fill in Score yourself at the bottom and press Turn in again.');
+        if (sm) throw new Error('Before you turn this in, score yourself on the rubric: ' + sm + '. Nothing was turned in (your writing is still on this screen).');
+      }
       var f = pcSplit_('DataJson', 3, json);
       f.UpdatedAt = now;
-      if (submit) { Object.assign(f, pcSplit_('SubJson', 3, json)); f.SubmittedAt = now; f.SubFp = pcFp_(pcStable_(pcWorkPayload_(data))); }
+      if (submit) { Object.assign(f, pcSplit_('SubJson', 3, json)); f.SubmittedAt = now; f.SubFp = pcFp_(pcStable_(pcWorkPayload_(data))); if (!(r && r.FirstSubmittedAt)) f.FirstSubmittedAt = r && r.SubmittedAt ? r.SubmittedAt : now; }
       result = { ok: true, savedAt: now.toISOString(), submittedAt: submit ? now.toISOString() : (r ? pcIso_(r.SubmittedAt) : ''), subFp: submit ? f.SubFp : (r ? String(r.SubFp || '') : '') };
+      if (submit) pcPartyForget_(classId);   // the listening list is rebuilt from the new copy
       return f;
     });
   });
@@ -346,7 +390,7 @@ function saveWork(payload) {
   return result;
 }
 function keepWorkCopy(payload) {
-  payload = payload || {}; var classId = String(payload.classId || ''), me = pcActing_(classId, payload.as, true);
+  payload = payload || {}; var classId = String(payload.classId || ''), me = pcActing_(classId, payload.as, 'keep');
   var n = Math.floor(Number(payload.week)), it = pcOpenAct_(me, n, payload.act);
   var json = JSON.stringify(pcCleanWork_(it.act, payload.data));
   return { ok: pcBackup_(classId, me.email, n, it.act.id, json, '', String(payload.reason || 'kept-copy').slice(0, 30)) };
@@ -541,19 +585,241 @@ function redoQuiz(payload) {
 }
 
 // ============================================================================
+// LISTENING PARTY: the listening list and "Listen first" (2026-11-12a; crews and uploaded covers 2026-11-17a)
+// The list is compiled from what students TURNED IN: Final Episode (title, link, audio/video, length, show notes),
+// Show Concept (show name, tagline) and Cover Art (cover title). Crew members who turned in the same link are one
+// episode, and since 2026-11-17a so are the crewmates named in Show Concept's "Your crew" (matched to the roster by
+// name), even before they turn in: they are listed on the card and never given their own crew's episode.
+// ep.subs = who turned the episode in; ep.members = subs + their crewmates. Each student is given one episode that
+// isn't theirs to start with; the one with the fewest first listeners is chosen, so every episode gets a listener.
+// The choice is kept in the class settings (party.first, the email of one of the episode's subs).
+// Cover art: the cover a crew member uploaded on Cover Art (Covers tab), else the built-in cover design.
+// ============================================================================
+var PC_PARTY_SRC = { episode: { week: 3, act: 'episode' }, concept: { week: 2, act: 'concept' }, cover: { week: 3, act: 'cover' } };
+function pcYouTubeId_(u) {
+  var m = String(u || '').match(/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/|live\/))([A-Za-z0-9_-]{6,20})/i);
+  return m ? m[1] : '';
+}
+/** Two links are the same episode when they point at the same YouTube video or the same page (tracking tails ignored). */
+function pcLinkKey_(u) {
+  var yt = pcYouTubeId_(u); if (yt) return 'yt:' + yt;
+  return String(u || '').trim().toLowerCase().replace(/^https?:\/\/(www\.|m\.)?/, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+}
+function pcPartyCacheKey_(classId) { return 'pcparty3:' + classId; }
+function pcPartyForget_(classId) { try { CacheService.getScriptCache().remove(pcPartyCacheKey_(classId)); } catch (e) {} }
+/** A name as people type it: no capitals, accents, ʻokina or apostrophes; single spaces. */
+function pcNameKey_(s) {
+  var t = String(s || '').toLowerCase();
+  try { t = t.normalize('NFD').replace(/[̀-ͯ]/g, ''); } catch (e) {}
+  return t.replace(/[ʻʼ‘’'`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+/** The roster students named in a "Your crew" box: full names, or a first name only one student in the class has. */
+function pcCrewMatches_(text, roster) {
+  var full = {}, firsts = {};
+  roster.forEach(function (st) {
+    var k = pcNameKey_(st.name); if (!k) return;
+    (full[k] = full[k] || []).push(st.email);
+    var f = k.split(' ')[0]; (firsts[f] = firsts[f] || []).push(st.email);
+  });
+  var out = [];
+  String(text || '').split(/[,;\n\/&+]|\band\b|\bwith\b/i).forEach(function (part) {
+    var k = pcNameKey_(part); if (!k) return;
+    var hit = full[k] && full[k].length === 1 ? full[k] : (k.indexOf(' ') < 0 && firsts[k] && firsts[k].length === 1 ? firsts[k] : null);
+    if (hit) out.push(hit[0]);
+  });
+  return out;
+}
+/** Every turned-in episode in the class (server copy: emails). Cached for ten minutes; a turn-in clears it. */
+function pcPartyEpisodes_(classId) {
+  var cache = null, key = pcPartyCacheKey_(classId);
+  try { cache = CacheService.getScriptCache(); var hit = cache.get(key); if (hit) { var parsed = JSON.parse(hit); if (Array.isArray(parsed)) return parsed; } } catch (e) {}
+  var roster = pcRoster_(classId), who = {}; roster.forEach(function (st) { who[st.email] = st; });
+  var src = PC_PARTY_SRC, rows = {};
+  pcReadColumns_(pcSheet_('Work'), ['ClassId', 'Email', 'Week', 'Kind', 'SubmittedAt', 'DataJson', 'DataJson2', 'DataJson3', 'SubJson', 'SubJson2', 'SubJson3']).forEach(function (r) {
+    if (String(r.ClassId) !== String(classId)) return;
+    var e = pcNorm_(r.Email); if (!who[e]) return;
+    Object.keys(src).forEach(function (k) { if (Number(r.Week) === src[k].week && String(r.Kind) === src[k].act) rows[e + '|' + k] = r; });
+  });
+  function fieldsOf(r, turnedInOnly) {
+    if (!r) return {};
+    var d = r.SubmittedAt ? pcParseChunks_(r, 'SubJson', 3) : (turnedInOnly ? {} : pcParseChunks_(r, 'DataJson', 3));
+    return d && !d._unreadable && d.f && typeof d.f === 'object' ? d.f : {};
+  }
+  // Crews: everyone who named someone in "Your crew" (Show Concept, drafts too) is joined to them, both ways.
+  var root = {};
+  function find(e) { while (root[e] && root[e] !== e) e = root[e]; return e; }
+  function join(a, b) { a = find(a); b = find(b); if (a !== b) root[a < b ? b : a] = a < b ? a : b; }
+  roster.forEach(function (st) { root[st.email] = st.email; });
+  roster.forEach(function (st) {
+    var c = fieldsOf(rows[st.email + '|concept'], false);
+    if (!/crew/i.test(String(c.crew || '')) || !String(c.members || '').trim()) return;
+    pcCrewMatches_(c.members, roster).forEach(function (e) { join(st.email, e); });
+  });
+  var byKey = {}, order = [];
+  roster.forEach(function (st) {
+    var er = rows[st.email + '|episode']; if (!er || !er.SubmittedAt) return;
+    var f = fieldsOf(er, true), link = String(f.link || '').trim(); if (!/^https?:\/\//i.test(link)) return;
+    var k = pcLinkKey_(link), ep = byKey[k];
+    if (!ep) { ep = byKey[k] = { subs: [], members: [], names: [], link: link, title: '', length: '', notes: '', medium: '', show: '', tagline: '', coverTitle: '', coverSub: '', demo: true }; order.push(ep); }
+    ep.subs.push(st.email); if (!st.demo) ep.demo = false;
+    if (!ep.title) ep.title = pcClean_(f.title, 200).trim();
+    if (!ep.length) ep.length = pcClean_(f.length, 20).trim();
+    if (!ep.notes) ep.notes = pcClean_(f.notes, 600).trim();
+    if (!ep.medium) ep.medium = /video/i.test(String(f.medium || '')) ? 'video' : (/audio/i.test(String(f.medium || '')) ? 'audio' : '');
+    var c = fieldsOf(rows[st.email + '|concept'], false);
+    if (!ep.show && String(c.name || '').trim()) { ep.show = pcClean_(c.name, 160).trim(); ep.tagline = pcClean_(c.tagline, 200).trim(); }
+    var cv = fieldsOf(rows[st.email + '|cover'], false);
+    if (!ep.coverTitle && String(cv.coverTitle || '').trim()) { ep.coverTitle = pcClean_(cv.coverTitle, 160).trim(); ep.coverSub = pcClean_(cv.coverSubtitle, 200).trim(); }
+  });
+  var submitted = {}; order.forEach(function (ep) { ep.subs.forEach(function (e) { submitted[e] = true; }); });
+  order.forEach(function (ep) { ep.subs.slice(1).forEach(function (e) { join(ep.subs[0], e); }); });   // one link = one crew
+  var out = order.map(function (ep) {
+    var crew = {}; ep.subs.forEach(function (e) { crew[find(e)] = true; });
+    // Members: who turned it in, then crewmates who haven't turned anything in (by roster order).
+    ep.members = ep.subs.slice();
+    roster.forEach(function (st) { if (crew[find(st.email)] && ep.members.indexOf(st.email) < 0) ep.members.push(st.email); });
+    ep.names = ep.members.filter(function (e) { return ep.subs.indexOf(e) >= 0 || !submitted[e]; }).map(function (e) { return who[e].name; });
+    ep.anchor = ep.subs.slice().sort()[0];
+    ep.id = pcMd5_(classId + '|' + ep.anchor).slice(0, 10);
+    ep.show = ep.show || ep.title || 'Untitled show';
+    var yt = pcYouTubeId_(ep.link);
+    if (!ep.medium && yt) ep.medium = 'video';
+    ep.art = yt ? { type: 'yt', src: 'https://i.ytimg.com/vi/' + yt + '/mqdefault.jpg' } : { type: 'gen', title: ep.coverTitle || ep.show, sub: ep.coverSub || ep.tagline };
+    return ep;
+  }).sort(function (a, b) { return a.show.toLowerCase().localeCompare(b.show.toLowerCase()) || a.anchor.localeCompare(b.anchor); });
+  try { var json = JSON.stringify(out); if (cache && json.length < 90000) cache.put(key, json, 600); } catch (e2) {}
+  return out;
+}
+/** The episodes this person may see: demo students' episodes only show to demo students and to the teacher. */
+function pcPartyVisible_(classId, me) {
+  var all = pcPartyEpisodes_(classId), wide = !!me.teacherSelf || pcIsDemo_(me.email) || me.teacher === true;
+  return all.filter(function (ep) { return wide || !ep.demo; });
+}
+/** The episode an email belongs to: the one they turned in, else their crew's. */
+function pcPartyEpOf_(eps, email) {
+  email = pcNorm_(email); if (!email) return null;
+  for (var i = 0; i < eps.length; i++) if ((eps[i].subs || eps[i].members).indexOf(email) >= 0) return eps[i];
+  for (var j = 0; j < eps.length; j++) if (eps[j].members.indexOf(email) >= 0) return eps[j];
+  return null;
+}
+/** The episode a stored "listen first" points at (always one of its subs). */
+function pcPartyTarget_(eps, email) {
+  email = pcNorm_(email); if (!email) return null;
+  for (var i = 0; i < eps.length; i++) if ((eps[i].subs || eps[i].members).indexOf(email) >= 0) return eps[i];
+  return null;
+}
+function pcPartyOwns_(ep, email) { return !!ep && ep.members.indexOf(pcNorm_(email)) >= 0; }
+/** How many students in the class were given each episode first. */
+function pcPartyCounts_(classId, eps, first) {
+  var counts = {}, inClass = {}; pcRoster_(classId).forEach(function (st) { inClass[st.email] = true; });
+  eps.forEach(function (ep) { counts[ep.id] = 0; });
+  Object.keys(first || {}).forEach(function (e) {
+    if (!inClass[e]) return;
+    var t = pcPartyTarget_(eps, first[e]); if (t && !pcPartyOwns_(t, e)) counts[t.id]++;
+  });
+  return counts;
+}
+/** Picks the episode with the fewest first listeners that isn't the student's own (or their crew's); ties go round the list. */
+function pcPartyPick_(eps, counts, email) {
+  var own = pcPartyEpOf_(eps, email), n = eps.length; if (!n) return null;
+  var start = own ? eps.indexOf(own) : (parseInt(pcMd5_(email).slice(0, 6), 16) % n), best = null;
+  for (var i = 1; i <= n; i++) {
+    var ep = eps[(start + i) % n]; if (pcPartyOwns_(ep, email)) continue;
+    if (!best || counts[ep.id] < counts[best.id]) best = ep;
+  }
+  return best;
+}
+/** Uploaded covers in the class: email -> JPEG data URL. */
+function pcCoverImages_(classId) {
+  var out = {};
+  pcReadColumns_(pcSheet_('Covers'), ['ClassId', 'Email', 'Img', 'Img2', 'Img3']).forEach(function (r) {
+    if (String(r.ClassId) !== String(classId)) return;
+    var img = pcJoin_(r, 'Img', 3); if (/^data:image\/jpeg;base64,/.test(img)) out[pcNorm_(r.Email)] = img;
+  });
+  return out;
+}
+/** An episode's cover: the first upload among who turned it in, then their crewmates. */
+function pcPartyArt_(ep, imgs) {
+  for (var i = 0; i < ep.members.length; i++) if (imgs[ep.members[i]]) return { type: 'img', src: imgs[ep.members[i]] };
+  return ep.art;
+}
+/** What a student sees on the Listening Party page. canAssign: a real save is allowed (never from a teacher's read-only view). */
+function pcPartyFor_(classId, me, canAssign) {
+  var eps = pcPartyVisible_(classId, me), own = pcPartyEpOf_(eps, me.email);
+  var settings = pcSettingsOf_(pcClass_(classId)), first = (settings.party && settings.party.first) || {};
+  var target = pcPartyTarget_(eps, first[me.email]); if (target && pcPartyOwns_(target, me.email)) target = null;
+  if (!target && canAssign && eps.some(function (ep) { return !pcPartyOwns_(ep, me.email); })) {
+    try {
+      var s2 = pcUpdateSettings_(classId, function (st) {
+        if (!st.party || typeof st.party !== 'object') st.party = {};
+        if (!st.party.first || typeof st.party.first !== 'object') st.party.first = {};
+        var cur = pcPartyTarget_(eps, st.party.first[me.email]);
+        if (cur && !pcPartyOwns_(cur, me.email)) return;                   // another tab of theirs got there first
+        var pick = pcPartyPick_(eps, pcPartyCounts_(classId, eps, st.party.first), me.email);
+        if (pick) st.party.first[me.email] = pick.anchor;
+      });
+      first = (s2.party && s2.party.first) || first; target = pcPartyTarget_(eps, first[me.email]); if (target && pcPartyOwns_(target, me.email)) target = null;
+    } catch (e) { /* the class sheet was busy: they get one the next time they open the page */ }
+  }
+  var counts = pcPartyCounts_(classId, eps, first), imgs = eps.length ? pcCoverImages_(classId) : {};
+  return {
+    firstId: target ? target.id : '', mineId: own ? own.id : '', preview: !!me.teacherSelf, myCover: imgs[me.email] || (eps.length ? '' : pcCoverOf_(classId, me.email)),
+    episodes: eps.map(function (ep) {
+      var mine = pcPartyOwns_(ep, me.email);
+      return { id: ep.id, show: ep.show, tagline: ep.tagline, title: ep.title, link: ep.link, medium: ep.medium, length: ep.length, notes: ep.notes, names: ep.names, art: pcPartyArt_(ep, imgs),
+        mine: mine, first: ep === target, needs: !mine && !counts[ep.id] };
+    })
+  };
+}
+
+// ---------- Cover image for the Listening Party (2026-11-17a) ----------
+// Uploaded on Cover Art. The browser crops it square and shrinks it to a JPEG (about 30-80k characters); it is kept in
+// the Covers tab, NOT in the student's work, so uploading never changes a grade or makes work look redone.
+var PC_COVER_MAX = 130000;
+function pcCoverOf_(classId, email) {
+  var r = pcFindOne_('Covers', 'Email', { ClassId: classId, Email: email }); if (!r) return '';
+  var img = pcJoin_(r, 'Img', 3); return /^data:image\/jpeg;base64,/.test(img) ? img : '';
+}
+function saveCoverImage(payload) {
+  payload = payload || {}; var classId = String(payload.classId || ''), me = pcActing_(classId, payload.as, true);
+  // Allowed from Cover Art or from the Listening Party (2026-11-17b), whichever of the two is open.
+  try { pcOpenAct_(me, PC_PARTY_SRC.cover.week, PC_PARTY_SRC.cover.act); }
+  catch (e) { pcOpenAct_(me, 3, 'party'); }
+  var img = String(payload.img || ''), remove = payload.remove === true;
+  if (!remove) {
+    if (!/^data:image\/jpeg;base64,[A-Za-z0-9+\/]+={0,2}$/.test(img)) throw new Error('That picture couldn’t be read. Try a PNG or JPG downloaded from Canva.');
+    if (img.length > PC_COVER_MAX) throw new Error('That picture is too big to save. Try again: the app shrinks it first.');
+  }
+  pcUserLock_(function () {
+    pcUpsert_('Covers', 'Email', { ClassId: classId, Email: me.email }, function (r, now) { return Object.assign({ UpdatedAt: now }, pcSplit_('Img', 3, remove ? '' : img)); });
+  });
+  return { ok: true, img: remove ? '' : img };
+}
+
+/** A discussion as its reader sees it; on the Listening Party each top post also says which episode its writer made. */
+function pcDiscussionOut_(classId, n, act, me) {
+  if (!act || !act.listening) return pcDiscussionFor_(classId, n, act.id, me.email, false);
+  var eps = pcPartyVisible_(classId, me);
+  return pcDiscussionFor_(classId, n, act.id, me.email, false, function (email) { var ep = pcPartyEpOf_(eps, email); return ep ? ep.id : ''; }, true);
+}
+
+// ============================================================================
 // DISCUSSION (posts are appended; a student sees classmates' posts after posting once)
 // ============================================================================
 
-function pcDiscussionFor_(classId, n, actId, email, teacher) {
+/** open: everyone sees every post and can reply right away (the Listening Party, 2026-11-17a); otherwise a student
+ *  sees classmates' posts only after posting once. */
+function pcDiscussionFor_(classId, n, actId, email, teacher, epOf, open) {
   var sh = pcSheet_('Discuss');
   var rows = pcReadRows_(sh, pcFindRowNums_(sh, 'ClassId', classId)).filter(function (r) { return Number(r.Week) === Number(n) && String(r.ActId || 'discussion') === String(actId) && String(r.Text || '').trim(); });
   var mine = rows.some(function (r) { return pcNorm_(r.Email) === pcNorm_(email) && !r.ParentId; });
   var posts = rows.map(function (r) {
     return { id: String(r.PostId), email: pcNorm_(r.Email), name: pcCellText_(r.Name), parentId: String(r.ParentId || ''), text: pcCellText_(r.Text), createdAt: pcIso_(r.CreatedAt), editedAt: pcIso_(r.EditedAt), mine: pcNorm_(r.Email) === pcNorm_(email) };
   });
-  if (!teacher && !mine) posts = posts.filter(function (p) { return p.mine; });
+  if (epOf) posts.forEach(function (p) { if (!p.parentId) p.ep = epOf(p.email) || ''; });
+  if (!teacher && !mine && !open) posts = posts.filter(function (p) { return p.mine; });
   if (!teacher) posts.forEach(function (p) { if (!p.mine) delete p.email; });
-  return { posts: posts, unlocked: teacher || mine, count: rows.filter(function (r) { return !r.ParentId; }).length };
+  return { posts: posts, unlocked: teacher || mine || !!open, open: !!open, posted: mine, count: rows.filter(function (r) { return !r.ParentId; }).length };
 }
 function postDiscussion(payload) {
   payload = payload || {}; var classId = String(payload.classId || ''), me = pcActing_(classId, payload.as, true);
@@ -566,7 +832,7 @@ function postDiscussion(payload) {
     if (parentId && !pcFindRowNums_(sh, 'PostId', parentId).length) throw new Error('That post is gone. Reload the discussion.');
     pcAppend_(sh, { PostId: Utilities.getUuid(), ClassId: classId, Week: n, Email: me.email, Name: me.name, ParentId: parentId, Text: text, CreatedAt: new Date(), EditedAt: '', ClientId: clientId, ActId: it.act.id });
   });
-  return { ok: true, discussion: pcDiscussionFor_(classId, n, it.act.id, me.email, false) };
+  return { ok: true, discussion: pcDiscussionOut_(classId, n, it.act, me) };
 }
 function editDiscussion(payload) {
   payload = payload || {}; var classId = String(payload.classId || ''), me = pcActing_(classId, payload.as, true);
@@ -579,8 +845,8 @@ function editDiscussion(payload) {
       return { Text: text, EditedAt: now };
     });
   });
-  pcOpenAct_(me, n, actId);
-  return { ok: true, discussion: pcDiscussionFor_(classId, n, actId, me.email, false) };
+  var eit = pcOpenAct_(me, n, actId);
+  return { ok: true, discussion: pcDiscussionOut_(classId, n, eit.act, me) };
 }
 
 // ============================================================================

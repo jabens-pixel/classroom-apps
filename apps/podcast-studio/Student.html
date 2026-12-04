@@ -69,6 +69,7 @@
   function ribbon() {
     var m = me();
     if (PC.state.as) return '<div class="pc-ribbon' + (m.readOnly ? '' : ' is-demo') + '"><span>' + (m.readOnly ? 'Viewing <b>' + esc(m.name) + '</b>’s work · read-only' : 'Using demo student <b>' + esc(m.name) + '</b> · saves work') + '</span><button type="button" class="pc-btn small" data-act="backToDashboard">← Back to dashboard</button></div>';
+    if (m.closed) return '<div class="pc-ribbon is-closed" role="status"><span><b>Your teacher has closed this unit.</b> You can read your work and your teacher’s feedback, but nothing new can be saved, posted or turned in. Nothing has been deleted.</span></div>';
     if (m.teacherSelf) return '<div class="pc-ribbon is-preview"><span>Student view of your own class. Hidden weeks and items show here for you, marked “Hidden from students”, with a button to open them.</span></div>';
     return '';
   }
@@ -148,6 +149,45 @@
   }
 
   // ---------------------------------------------------------------- home
+  // ---------- Due dates and the colour code (cross-app 2026-10-26, from Commercial & PSA Studio 2026-11-09a) ----------
+  // green done, amber due within 2 days, red overdue, plain later.
+  function sameDay(a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
+  function dueWord(iso) {
+    var d = new Date(iso), now = new Date(), tm = new Date(now.getTime() + 86400000);
+    var time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return sameDay(d, now) ? 'today ' + time : sameDay(d, tm) ? 'tomorrow ' + time : PC.fmtDate(iso);
+  }
+  function dueInfo(u, a) {
+    var due = (u.due || {})[a.id]; if (!due || a.form === 'lesson') return null;
+    if ((u.noGrade || {})[a.id]) return { cls: 'plain', text: 'Not graded', short: 'Not graded' };
+    var g = ((S.home || {}).grades || {})['w' + u.n + '_' + a.id];
+    if (g && g.excluded) return { cls: 'plain', text: 'Excused', short: 'Excused' };
+    var st = itemStatus(u, a), done = st.cls === 'in' || st.cls === 'graded', t = new Date(due).getTime(), now = Date.now();
+    if (done) return { cls: 'ok', text: 'Done · due ' + PC.fmtDate(due), short: '✓ Done' };
+    if (t < now) return { cls: 'over', text: 'Overdue · was due ' + PC.fmtDate(due), short: 'Overdue' };
+    if (t - now < 2 * 86400000) return { cls: 'soon', text: 'Due ' + dueWord(due), short: 'Due ' + (sameDay(new Date(due), new Date()) ? 'today' : sameDay(new Date(due), new Date(Date.now() + 86400000)) ? 'tomorrow' : PC.fmtDate(due)) };
+    return { cls: 'later', text: 'Due ' + PC.fmtDate(due), short: 'Due ' + PC.fmtDate(due) };
+  }
+  PC.dueInfo = dueInfo;
+  function weekDueLine(u) {
+    var open = u.activities.filter(function (a) { return u.open[a.id] || me().teacherSelf; });
+    var info = open.map(function (a) { return { a: a, d: dueInfo(u, a) }; }).filter(function (x) { return x.d; });
+    var over = info.filter(function (x) { return x.d.cls === 'over'; }), soon = info.filter(function (x) { return x.d.cls === 'soon'; });
+    if (over.length) return { cls: 'over', text: over.length + ' overdue: ' + over.map(function (x) { return x.a.title; }).join(', '), head: over.length + ' overdue', names: over.map(function (x) { return x.a.title; }) };
+    if (soon.length) return { cls: 'soon', text: 'Due ' + dueWord(u.due[soon[0].a.id]) + ': ' + soon.map(function (x) { return x.a.title; }).join(', '), head: 'Due ' + dueWord(u.due[soon[0].a.id]), names: soon.map(function (x) { return x.a.title; }) };
+    var later = info.filter(function (x) { return x.d.cls === 'later'; }).sort(function (x, y) { return new Date(u.due[x.a.id]) - new Date(u.due[y.a.id]); })[0];
+    if (later) return { cls: 'later', text: 'Next due ' + PC.fmtDate(u.due[later.a.id]) + ': ' + later.a.title, head: 'Next due ' + PC.fmtDate(u.due[later.a.id]), names: [later.a.title] };
+    return null;
+  }
+  // The week card's notice (2026-11-12b): the count on its own line and at most two names ("+2 more"), so it stays
+  // short, sits in the text column above the picture and never runs under it. The full list is in the tooltip.
+  function weekDueHtml(dl) {
+    var n = dl.names || [], more = n.length > 2 ? ' <i class="pc-due-more">+' + (n.length - 2) + ' more</i>' : '';
+    return '<p class="pc-week-due is-' + dl.cls + '" title="' + esc(dl.text) + '"><b>' + (dl.cls === 'over' ? '⚠ ' : '') + esc(dl.head || dl.text) + '</b>' + (n.length ? '<span>' + esc(n.slice(0, 2).join(', ')) + more + '</span>' : '') + '</p>';
+  }
+  function dueKeyHtml() {
+    return '<div class="pc-duekey" aria-label="Due date colours"><span class="pc-duekey-h">Due dates</span><span class="pc-duechip is-ok">Done</span><span class="pc-duechip is-soon">Due in 2 days</span><span class="pc-duechip is-over">Overdue</span><span class="pc-duechip is-later">Due later</span></div>';
+  }
   function heroHtml(h) {
     var sh = h.show;
     return '<section class="pc-card pc-hero pc-studio-hero"><div class="pc-hero-copy"><div class="pc-eyebrow">' + esc(h.klass.className) + (h.klass.period ? ' · Period ' + esc(h.klass.period) : '') + '</div><h1 class="pc-unit-title">' + ((h.unitTitle || 'Podcast Studio') === 'Podcast Studio' ? '<span>Podcast</span><span>Studio</span>' : esc(h.unitTitle)) + '</h1>' +
@@ -158,15 +198,16 @@
   function unitCardHtml(h, u) {
     var art = {1:'headphones',2:'notebook',3:'mic'}[u.n] || 'mic';
     var copy = {1:'Explore great podcasts. Notice what makes them work.',2:'Develop your idea. Plan your episode. Write a strong script.',3:'Record your audio. Build your episode in Canva. Publish it.'};
-    var done = u.activities.filter(function(a) { var st = itemStatus(u,a); var grade = (h.grades || {})['w' + u.n + '_' + a.id]; return !(grade && grade.excluded) && (st.cls === 'in' || st.cls === 'graded'); }).length;
-    return '<article class="pc-week-card pc-week-' + u.n + '"><div class="pc-week-poster"><div class="pc-week-head"><span class="pc-eyebrow">' + esc(u.label) + '</span><h3>' + esc(u.title || u.label) + '</h3></div>' +
+    var done = u.activities.filter(function(a) { var st = itemStatus(u,a); var grade = (h.grades || {})['w' + u.n + '_' + a.id]; return !(grade && grade.excluded) && (st.cls === 'in' || st.cls === 'graded'); }).length, dl = weekDueLine(u);
+    return '<article class="pc-week-card pc-week-' + u.n + (dl ? ' due-' + dl.cls : '') + '"><div class="pc-week-poster"><div class="pc-week-head"><span class="pc-eyebrow">' + esc(u.label) + '</span><h3>' + esc(u.title || u.label) + '</h3></div>' +
       '<div class="pc-week-art pc-art-' + art + '" aria-hidden="true"></div><p class="pc-week-copy">' + esc(copy[u.n] || u.summary || '') + '</p>' +
+      (dl ? weekDueHtml(dl) : '') +
       '<button type="button" class="pc-btn primary pc-week-open" data-act="openWeek" data-week="' + u.n + '">Open ' + esc(u.label) + ' →</button></div>' +
       '<details class="pc-week-progress"><summary>Activities &amp; progress <span>' + done + ' / ' + u.activities.filter(function(a){return a.form !== 'lesson';}).length + ' completed</span></summary>' +
       (u.eq ? '<p class="pc-eq-mini">' + esc(u.eq) + '</p>' : '') + '<ul class="pc-week-items">' + u.activities.map(function (a) {
         if (!u.open[a.id] && !me().teacherSelf) return '<li class="is-locked"><span>' + esc(a.icon + ' ' + a.title) + '</span><em>🔒 Not open yet</em></li>';
-        var st = itemStatus(u, a);
-        return '<li class="is-' + st.cls + '"><span>' + esc(a.icon + ' ' + a.title) + '</span><em>' + esc(st.text) + (u.due[a.id] ? ' · due ' + esc(PC.fmtDate(u.due[a.id])) : '') + (!u.open[a.id] ? ' · hidden from students' : '') + '</em></li>';
+        var st = itemStatus(u, a), di = dueInfo(u, a);
+        return '<li class="is-' + st.cls + '"><span>' + esc(a.icon + ' ' + a.title) + '</span><em>' + esc(st.text) + (di ? ' · <span class="pc-duechip is-' + di.cls + '">' + esc(di.text) + '</span>' : '') + (!u.open[a.id] ? ' · hidden from students' : '') + '</em></li>';
       }).join('') + '</ul></details></article>';
   }
   function libraryHtml(lib, opts) {
@@ -258,11 +299,14 @@
     PC.state.step = step; saveResume();
     var nav = '<nav class="pc-steps pc-broadcast-steps pc-week-' + u.n + '" style="--n:' + steps.length + '" aria-label="' + esc(u.label) + ' activities">' + steps.map(function (s, i) {
       var a = s.act, open = u.open[a.id] || me().teacherSelf, st = itemStatus(u, a);
-      var cls = 'pc-step' + (s.k === step ? ' is-on' : '') + (!open ? ' is-locked' : '') + ' st-' + st.cls + (a.form === 'lesson' ? ' is-lesson' : '');
+      var di = open ? dueInfo(u, a) : null;
+      var cls = 'pc-step' + (s.k === step ? ' is-on' : '') + (!open ? ' is-locked' : '') + ' st-' + st.cls + (a.form === 'lesson' ? ' is-lesson' : '') + (di ? ' due-' + di.cls : '');
       var kind = a.form === 'lesson' ? 'Lesson' : a.form === 'quiz' ? 'Check' : a.form === 'discussion' ? 'Discussion' : 'Assignment';
       var stateLabel = !open ? 'Not open yet' : !u.open[a.id] ? 'Teacher preview' : st.cls !== 'none' ? st.text : a.form === 'lesson' ? 'Read & watch' : 'Not started yet';
-      return '<button type="button" class="' + cls + '" data-act="toStep" data-step="' + esc(s.k) + '"' + (s.k === step ? ' aria-current="step"' : '') + ' title="' + esc(s.label + ' — ' + stateLabel) + '"><span class="pc-step-meta"><span class="pc-step-order">' + ('0' + (i + 1)).slice(-2) + '</span><span>' + esc(kind) + '</span></span><span class="pc-step-illustration" aria-hidden="true">' + vintageStepIcon(a.id) + '</span><span class="pc-step-label">' + esc(s.label) + '</span><span class="pc-step-state">' + (s.k === step ? '<span class="pc-current-label">Now open</span><span aria-hidden="true"> · </span>' : '') + esc(stateLabel) + '</span></button>';
+      return '<button type="button" class="' + cls + '" data-act="toStep" data-step="' + esc(s.k) + '"' + (s.k === step ? ' aria-current="step"' : '') + ' title="' + esc(s.label + ' — ' + stateLabel) + '"><span class="pc-step-meta"><span class="pc-step-order">' + ('0' + (i + 1)).slice(-2) + '</span><span>' + esc(kind) + '</span></span><span class="pc-step-illustration" aria-hidden="true">' + vintageStepIcon(a.id) + '</span><span class="pc-step-label">' + esc(s.label) + '</span><span class="pc-step-state">' + (s.k === step ? '<span class="pc-current-label">Now open</span><span aria-hidden="true"> · </span>' : '') + esc(stateLabel) + '</span>' + (di ? '<span class="pc-step-due pc-duechip is-' + di.cls + '" title="' + esc(di.text) + '">' + esc(di.short) + '</span>' : '') + '</button>';
     }).join('') + '</nav>';
+    var hasDue = u.activities.some(function (a) { return (u.due || {})[a.id] && a.form !== 'lesson'; });
+    if (hasDue) nav = dueKeyHtml() + nav;
     app.innerHTML = ribbon() + '<div class="pc-crumbs"><button type="button" class="pc-link" data-act="toHome">← All weeks</button><span>Podcast Studio</span></div>' +
       '<header class="pc-week-banner pc-broadcast-banner pc-week-' + u.n + '"><div class="pc-chapter-copy"><div class="pc-chapter-kicker"><span>' + esc(u.label) + '</span><span>Podcast Studio / Production guide</span></div><h1>' + esc(u.title || u.label) + '</h1>' +
       (u.summary ? '<p class="pc-week-sum">' + esc(u.summary) + '</p>' : '') + '</div><div class="pc-chapter-art pc-art-' + ({1:'headphones',2:'notebook',3:'mic'}[u.n] || 'mic') + '" aria-hidden="true"></div>' + (u.eq ? '<div class="pc-chapter-question"><span>Essential question</span><p>' + esc(u.eq) + '</p></div>' : '') + '</header>' + nav + relBarHtml(u, actOf(u, step)) + '<div id="pcStep" class="pc-step-body"></div>';
@@ -323,11 +367,17 @@
     if (g.score === null || g.score === undefined) return (g.comment || crit) ? '<div class="pc-feedback"><h3>Feedback from your teacher</h3>' + crit + (g.comment ? '<p>' + esc(g.comment) + '</p>' : '') + (crit ? '<p class="pc-small pc-muted">Not graded yet: your teacher is still scoring part of the rubric.</p>' : '') + '</div>' : '';
     var label = a.gradeType === 'rubric' ? ((item.rubric || []).filter(function (r) { return r.score === Math.round(g.score); })[0] || {}).label : a.gradeType === 'criteria' ? 'Final Episode' : (g.score >= a.points ? 'Complete' : g.score > 0 ? 'Partly complete' : 'Incomplete');
     var mine = S.selfData && item.selfSpec ? (item.selfSpec.type === 'rubric' ? (S.selfData.score !== null && S.selfData.score !== undefined ? S.selfData.score : null) : (Object.keys(S.selfData.crit || {}).length === item.selfSpec.crit.length ? Object.keys(S.selfData.crit).reduce(function (t, k) { return t + Number(S.selfData.crit[k]); }, 0) : null)) : null;
-    return '<div class="pc-feedback"><h3>Graded: ' + esc(label || '') + ' · ' + esc(g.score) + '/' + esc(a.points) + '</h3>' + (mine !== null ? '<p class="pc-small">You gave yourself ' + esc(mine) + '/' + esc(a.points) + '.</p>' : '') + crit + (g.comment ? '<p>' + esc(g.comment) + '</p>' : '') + '</div>';
+    return '<div class="pc-feedback"><h3>Graded: ' + esc(label || '') + ' · ' + esc(g.score) + '/' + esc(a.points) + '</h3>' + (mine !== null ? '<p class="pc-small">You gave yourself ' + esc(mine) + '/' + esc(item.selfSpec && item.selfSpec.type === 'criteria' ? (item.criteria || []).filter(function (c) { return c.selfAssess !== false; }).reduce(function (t, c) { return t + Number(c.max); }, 0) : a.points) + (item.selfSpec && item.selfSpec.type === 'criteria' && (item.criteria || []).some(function (c) { return c.selfAssess === false; }) ? ' on the rows you scored' : '') + '.</p>' : '') + crit + (g.comment ? '<p>' + esc(g.comment) + '</p>' : '') + '</div>';
   }
+  // Rows can have different levels (7/6/5/4/0, and Core Character 3/2/1/0), so each cell names its own points (2026-11-19b).
   PC.critTableHtml = function (crit) {
-    return '<div class="pc-table-wrap"><table class="pc-crit-table"><thead><tr><th>Criterion</th>' + crit[0].bands.map(function (b) { return '<th>' + b.score + ' pts</th>'; }).join('') + '</tr></thead><tbody>' +
-      crit.map(function (c) { return '<tr><th scope="row">' + esc(c.label) + (c.standards ? '<small>(' + esc(c.standards) + ')</small>' : '') + '<small>out of ' + c.max + '</small></th>' + c.bands.map(function (b) { return '<td>' + esc(b.text) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
+    var cols = Math.max.apply(null, crit.map(function (c) { return c.bands.length; }));
+    return '<div class="pc-table-wrap"><table class="pc-crit-table"><thead><tr><th>Criterion</th><th colspan="' + cols + '">Levels</th></tr></thead><tbody>' +
+      crit.map(function (c) {
+        var cells = c.bands.map(function (b) { return '<td><b class="pc-crit-pts">' + b.score + (Number(b.score) === 1 ? ' pt' : ' pts') + '</b>' + esc(b.text) + '</td>'; });
+        while (cells.length < cols) cells.push('<td class="pc-crit-blank"></td>');
+        return '<tr><th scope="row">' + esc(c.label) + (c.standards ? '<small>(' + esc(c.standards) + ')</small>' : '') + '<small>out of ' + c.max + '</small>' + (c.auto ? '<small>Filled in from when you turn it in</small>' : '') + '</th>' + cells.join('') + '</tr>';
+      }).join('') + '</tbody></table></div>';
   };
   function howScored(item) {
     if (item.rubric) return '<details class="pc-howscored"><summary>How it’s scored</summary><ol class="pc-rubric-list">' + item.rubric.map(function (r) { return '<li><b>' + r.score + ' · ' + esc(r.label) + '</b> ' + esc(r.text) + '</li>'; }).join('') + '</ol></details>';
@@ -363,7 +413,7 @@
       h += selfBandsHtml(item.rubric || [], self.score, '', ro, function (b) { return b.label; }) +
         '<label class="pc-field pc-self-why"><span>Why this level?</span><textarea class="pc-input pc-self-whybox" rows="3" maxlength="3000"' + (ro ? ' readonly' : '') + ' placeholder="e.g. Every part has a specific example from my work, but I didn’t proofread the ending.">' + esc(self.why || '') + '</textarea></label>';
     } else {
-      h += (item.criteria || []).map(function (c) {
+      h += (item.criteria || []).filter(function (c) { return c.selfAssess !== false; }).map(function (c) {
         return '<div class="pc-self-crit" data-crit="' + esc(c.id) + '"><h4>' + esc(c.label) + ' <small>out of ' + c.max + '</small></h4>' + selfBandsHtml(c.bands, (self.crit || {})[c.id], c.id, ro, function () { return ''; }) +
           '<label class="pc-field pc-self-why"><span>Why this level for ' + esc(c.label) + '?</span><textarea class="pc-input pc-self-whybox" data-crit="' + esc(c.id) + '" rows="2" maxlength="3000"' + (ro ? ' readonly' : '') + '>' + esc(((self.why || {})[c.id]) || '') + '</textarea></label></div>';
       }).join('');
@@ -386,6 +436,13 @@
     var done = selfDone(spec, readSelf()); box.classList.toggle('is-done', done);
     var st = PC.byId('pcSelfState'); if (st) st.textContent = done ? '✓ Done' : 'Needed';
   }
+  /** The checklist's "Go to it ↓": leaves focus mode if it's on, then brings the Score yourself panel into view. */
+  A.selfJump = function () {
+    if (document.body.classList.contains('pc-focus-on') && A.focusExit) A.focusExit();
+    var sp = PC.byId('pcSelf'); if (!sp) return;
+    sp.scrollIntoView({ block: 'start', behavior: 'smooth' }); sp.classList.add('is-nudged'); setTimeout(function () { sp.classList.remove('is-nudged'); }, 1600);
+    var first = sp.querySelector('.pc-self-band:not([disabled])'); if (first) try { first.focus({ preventScroll: true }); } catch (e) {}
+  };
   A.selfPick = function (el) {
     if (el.disabled) return;
     var grp = el.closest('.pc-self-bands'), was = el.classList.contains('is-on');
@@ -397,6 +454,30 @@
   document.addEventListener('input', function (e) { if (e.target.classList && e.target.classList.contains('pc-self-whybox')) { selfRefresh(); if (S.selfOnChange) S.selfOnChange(); } });
 
   var STEP_VIEWS = {};
+
+  // ---------- Notes from your teacher (2026-11-09a: highlight comments) ----------
+  // Each note is shown on the student's own writing (the current text: notes follow their words) and can be ticked done.
+  function teacherNotesHtml(item, a, vals) {
+    var notes = ((item.grade || {}).notes) || []; if (!notes.length) return '';
+    var byField = {}; notes.forEach(function (n) { (byField[n.field] = byField[n.field] || []).push(n); });
+    var ro = readOnly(), h = '';
+    (a.fields || []).forEach(function (fd) {
+      var list = byField[fd.id]; if (!list) return;
+      var text = String(vals[fd.id] || ''), lay = PC.notes.layout(text, list);
+      h += '<div class="pc-tnotes-field"><div class="pc-tnotes-label">' + esc(fd.label) + '</div><div class="pc-tnotes-text pc-readable">' + PC.notes.textHtml(text, list, []) + '</div><ol class="pc-notes-list">' +
+        lay.map(function (x) { var n = x.note; return '<li class="pc-note' + (n.done ? ' is-done' : '') + (x.gone ? ' is-gone' : '') + '"><span class="pc-note-num" aria-hidden="true">' + x.num + '</span><div><q>' + esc(n.q.length > 140 ? n.q.slice(0, 138) + '…' : n.q) + '</q>' + (x.gone ? ' <small class="pc-muted">(you changed those words)</small>' : '') + '<p>' + esc(n.note) + '</p>' +
+          '<label class="pc-check pc-note-donebox"><input type="checkbox" data-note="' + esc(n.id) + '"' + (n.done ? ' checked' : '') + (ro ? ' disabled' : '') + '><span>Done</span></label></div></li>'; }).join('') + '</ol></div>';
+    });
+    return h ? '<section class="pc-tnotes" aria-label="Notes from your teacher"><h3>💬 Notes from your teacher</h3><p class="pc-small pc-muted">Your teacher highlighted these words in your writing. Fix each one in the boxes below, then tick it done.</p>' + h + '</section>' : '';
+  }
+  document.addEventListener('change', function (e) {
+    var t = e.target; if (!t.matches || !t.matches('.pc-tnotes input[data-note]')) return;
+    var id = t.dataset.note, on = t.checked, li = t.closest('.pc-note');
+    PC.rpc('setDraftNoteDone', { classId: PC.state.classId, as: asArg(), id: id, done: on }, { retry: true }).then(function (r) {
+      var n = (((S.item || {}).grade || {}).notes || []).filter(function (x) { return x.id === id; })[0]; if (n) n.done = r.done;
+      t.checked = !!r.done; if (li) li.classList.toggle('is-done', !!r.done);
+    }).catch(function (err) { t.checked = !on; PC.toast(err.message, 'error'); });
+  });
 
   // ---------- Lessons (read & watch; nothing to turn in) ----------
   function sectionHtml(sec) {
@@ -532,18 +613,38 @@
       '<div class="pc-ep-pick" data-for="' + esc(fd.id) + '">' + (known ? epCardMini(libEpisode(v)) : '') + '</div>';
   }
   function epCardMini(e) { return e ? '<p class="pc-small"><a href="' + esc(e.url) + '" target="_blank" rel="noopener">Listen: ' + esc(e.title) + ' ↗</a> · ' + esc(e.length) + ' · listen for ' + esc(e.craft.toLowerCase()) + '</p>' : ''; }
+  // A box looks like what it asks for (2026-11-13a). look: 'title' = big type in a tall box, sized to fit as the student
+  // types; 'tagline' = one larger line; 'mini' = a small box for a time or a number. Set per field in PodcastData.
+  var LOOKS = { title: 1, tagline: 1, mini: 1 };
+  var fitCtx = null;
+  function fitTitles(root) {
+    (root || document).querySelectorAll('input[data-fit="title"]').forEach(function (el) {
+      if (!el.clientWidth) return;
+      var cs = getComputedStyle(el), max = parseFloat(cs.getPropertyValue('--pc-title-max')) || 40, min = parseFloat(cs.getPropertyValue('--pc-title-min')) || 22;
+      var room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 6, size = max;
+      try {
+        fitCtx = fitCtx || document.createElement('canvas').getContext('2d');
+        fitCtx.font = cs.fontWeight + ' ' + max + 'px ' + cs.fontFamily;
+        var w = fitCtx.measureText(el.value || '').width * 1.02;
+        if (w > room && w > 0) size = Math.max(min, Math.floor(max * room / w));
+      } catch (e) {}
+      el.style.fontSize = size + 'px';
+    });
+  }
+  var fitTimer = null;
+  window.addEventListener('resize', function () { clearTimeout(fitTimer); fitTimer = setTimeout(function () { fitTitles(document); }, 120); });
   function fieldHtml(fd, vals, ro) {
     var v = vals[fd.id], req = fd.required ? ' <span class="pc-req" title="Needed to turn in">*</span>' : '';
     var lab = '<span class="pc-flabel">' + esc(fd.label) + req + '</span>' + (fd.hint ? '<span class="pc-fhint">' + esc(fd.hint) + '</span>' : '');
     var inner;
     if (fd.kind === 'rows') inner = (typeof v === 'string' && v.trim() ? '<div class="pc-old-text"><span class="pc-fhint">What you wrote here before this became a table (kept):</span><p>' + esc(v) + '</p></div>' : '') + rowsHtml(fd, v, ro);
     else if (fd.kind === 'long') inner = (fd.focus && !ro ? '<div class="pc-focusbar"><button type="button" class="pc-btn small" data-act="focusMode" data-field="' + esc(fd.id) + '">⤢ Write in focus mode</button><button type="button" class="pc-btn small ghost pc-focus-exit" data-act="focusExit">✕ Exit focus</button></div>' : '') +
-      '<div class="pc-wbox"><textarea id="fld_' + esc(fd.id) + '" class="pc-input pc-fval' + (fd.focus ? ' pc-writing' : '') + '" data-field="' + esc(fd.id) + '" data-stat-box="' + esc(fd.id) + '" rows="' + (fd.rows || 5) + '"' + (ro ? ' readonly' : '') + '>' + esc(v || '') + '</textarea><div class="pc-fmeta" data-meta="' + esc(fd.id) + '"></div></div>';
+      '<div class="pc-wbox"><textarea id="fld_' + esc(fd.id) + '" class="pc-input pc-fval' + (fd.focus ? ' pc-writing' : '') + '" data-field="' + esc(fd.id) + '" data-stat-box="' + esc(fd.id) + '" rows="' + (fd.rows || 5) + '" style="--rows:' + (Number(fd.rows) || 5) + '"' + (ro ? ' readonly' : '') + '>' + esc(v || '') + '</textarea><div class="pc-fmeta" data-meta="' + esc(fd.id) + '"></div></div>';
     else if (fd.kind === 'choice') inner = '<div class="pc-choice-row" role="radiogroup" aria-label="' + esc(fd.label) + '">' + fd.options.concat(v && fd.options.indexOf(v) < 0 ? [v] : []).map(function (o) { return '<label class="pc-radio' + (v === o ? ' is-on' : '') + '"><input type="radio" class="pc-fval" name="f_' + esc(fd.id) + '" data-field="' + esc(fd.id) + '" value="' + esc(o) + '"' + (v === o ? ' checked' : '') + (ro ? ' disabled' : '') + '><span>' + esc(o) + '</span></label>'; }).join('') + '</div>';
     else if (fd.kind === 'episode') inner = episodeHtml(fd, v || '', ro);
     else if (fd.kind === 'link') inner = '<div class="pc-linkrow"><input type="url" id="fld_' + esc(fd.id) + '" class="pc-input pc-fval" data-field="' + esc(fd.id) + '" placeholder="https:&#47;&#47;www.canva.com/design/…/view" value="' + esc(v || '') + '"' + (ro ? ' readonly' : '') + '><a class="pc-btn small" data-open="' + esc(fd.id) + '" target="_blank" rel="noopener" href="' + esc(/^https?:\/{2}/i.test(v || '') ? v : '#') + '"' + (/^https?:\/{2}/i.test(v || '') ? '' : ' hidden') + '>Open ↗</a></div>' + (fd.canva ? '<p class="pc-small pc-muted">In Canva: <b>Share → View-only link → Copy</b>, then paste it here. Open it in a private window to check it works.</p>' : '');
-    else inner = '<input id="fld_' + esc(fd.id) + '" class="pc-input pc-fval" data-field="' + esc(fd.id) + '" maxlength="400" value="' + esc(v || '') + '"' + (ro ? ' readonly' : '') + '>';
-    return '<div class="pc-fld pc-fld-' + esc(fd.kind) + '" data-fid="' + esc(fd.id) + '"' + (fieldShown(fd, vals) ? '' : ' hidden') + '>' + (fd.kind === 'rows' || fd.kind === 'choice' ? '<div class="pc-flabel-wrap">' + lab + '</div>' : '<label class="pc-flabel-wrap" for="fld_' + esc(fd.id) + '">' + lab + '</label>') + inner + '</div>';
+    else inner = '<input id="fld_' + esc(fd.id) + '" class="pc-input pc-fval" data-field="' + esc(fd.id) + '" maxlength="400"' + (fd.look === 'title' ? ' data-fit="title"' : '') + ' value="' + esc(v || '') + '"' + (ro ? ' readonly' : '') + '>';
+    return '<div class="pc-fld pc-fld-' + esc(fd.kind) + (LOOKS[fd.look] ? ' pc-look-' + fd.look : '') + '" data-fid="' + esc(fd.id) + '"' + (fieldShown(fd, vals) ? '' : ' hidden') + '>' + (fd.kind === 'rows' || fd.kind === 'choice' ? '<div class="pc-flabel-wrap">' + lab + '</div>' : '<label class="pc-flabel-wrap" for="fld_' + esc(fd.id) + '">' + lab + '</label>') + inner + '</div>';
   }
   function readFields(a) {
     var f = {};
@@ -585,8 +686,12 @@
       else { ok = !!String(v || '').trim(); text = fd.label; }
       items.push({ ok: ok, text: text });
     });
-    if (S.item && S.item.selfSpec) items.push({ ok: selfDone(S.item.selfSpec, S.selfData), text: 'Scored yourself on the rubric' });
-    return '<h3>Checklist</h3><ul>' + items.map(function (i) { return '<li class="' + (i.ok ? 'is-ok' : '') + '"><span aria-hidden="true">' + (i.ok ? '✓' : '○') + '</span>' + esc(i.text) + '</li>'; }).join('') + '</ul><p class="pc-small pc-muted">The checklist counts what it can see. It can’t judge how strong your thinking is; the rubric is about that.</p>';
+    if (S.item && S.item.selfSpec) items.push({ ok: selfDone(S.item.selfSpec, S.selfData), text: 'Scored yourself on the rubric', jump: true });
+    var done = items.filter(function (i) { return i.ok; }).length;
+    // .pc-ck-mini is the slim strip shown when there is no room beside the middle section (2026-11-13a); the theme
+    // decides which of the two is visible. The full list is always in the page for screen readers.
+    return '<div class="pc-ck-mini" aria-hidden="true"><b>' + done + '</b><i>of ' + items.length + '</i><span class="pc-ck-dots">' + items.map(function (i) { return '<span class="pc-ck-dot' + (i.ok ? ' is-ok' : '') + '"></span>'; }).join('') + '</span><em>Checklist</em></div>' +
+      '<div class="pc-ck-full"><h3>Checklist <span class="pc-ck-count">' + done + ' of ' + items.length + '</span></h3><ul>' + items.map(function (i) { return '<li class="' + (i.ok ? 'is-ok' : '') + '"><span aria-hidden="true">' + (i.ok ? '✓' : '○') + '</span>' + esc(i.text) + (i.jump && !i.ok ? ' <button type="button" class="pc-link pc-check-jump" data-act="selfJump">Go to it ↓</button>' : '') + '</li>'; }).join('') + '</ul><p class="pc-small pc-muted">The checklist counts what it can see. It can’t judge how strong your thinking is; the rubric is about that.</p></div>';
   }
   function assignmentHtml(pa) {
     if (!pa) return '';
@@ -594,6 +699,67 @@
       '<h4>Your Task</h4><ol>' + pa.task.map(function (t) { return '<li><b>' + esc(t.h) + '</b><ul>' + t.list.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></li>'; }).join('') + '</ol>' +
       '<h4>Tips for Success</h4><ul>' + pa.tips.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></details>';
   }
+  // ---------- Cover image for the Listening Party (2026-11-17a) ----------
+  // The student uploads the cover they made in Canva. It is cropped to a centred square and shrunk to a small JPEG here
+  // in the browser, then saved on its own (saveCoverImage), never with the graded work.
+  function coverUploadHtml(item, ro) {
+    var img = item.coverImg || '';
+    return '<section class="pc-coverup" id="pcCoverUp" aria-labelledby="pcCoverUpH"><div class="pc-coverup-art">' +
+      (img ? '<img src="' + esc(img) + '" alt="Your uploaded cover">' : '<span class="pc-coverup-empty">No cover<br>uploaded yet</span>') + '</div>' +
+      '<div class="pc-coverup-body"><h3 id="pcCoverUpH">Your cover on the Listening Party</h3>' +
+      (ro ? '<p>' + (img ? 'This cover shows on the listening list.' : 'No cover uploaded yet; the listening list uses the built-in cover.') + '</p>' :
+        '<p>Download your finished cover from Canva (<b>Share → Download → PNG</b>), then upload it here. It is cropped to a square and shown next to your episode on the Listening Party. It isn’t part of your grade, and you can change it any time.</p>' +
+        '<div class="pc-row"><label class="pc-btn primary pc-coverup-pick">' + (img ? 'Upload a different cover' : 'Upload your cover image') + '<input type="file" id="pcCoverFile" accept="image/png,image/jpeg,image/webp,image/gif" class="pc-sr"></label>' +
+        (img ? '<button type="button" class="pc-btn ghost" data-act="coverRemove">Remove it</button>' : '') + '</div>') +
+      '<p class="pc-small pc-coverup-msg" id="pcCoverMsg" role="status" aria-live="polite"></p></div></section>';
+  }
+  function coverMsg(t, kind) { var m = PC.byId('pcCoverMsg'); if (m) { m.textContent = t; m.className = 'pc-small pc-coverup-msg' + (kind ? ' is-' + kind : ''); } }
+  function coverSquare(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), im = new Image();
+      im.onload = function () {
+        try {
+          var side = Math.min(im.naturalWidth, im.naturalHeight); if (!side) throw new Error('empty');
+          var out = Math.min(520, side), c = document.createElement('canvas'); c.width = c.height = out;
+          var x = c.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, out, out);
+          x.drawImage(im, (im.naturalWidth - side) / 2, (im.naturalHeight - side) / 2, side, side, 0, 0, out, out);
+          var q = 0.86, data = c.toDataURL('image/jpeg', q);
+          while (data.length > 110000 && q > 0.45) { q -= 0.1; data = c.toDataURL('image/jpeg', q); }
+          if (data.length > 110000) { var c2 = document.createElement('canvas'); c2.width = c2.height = 360; c2.getContext('2d').drawImage(c, 0, 0, 360, 360); data = c2.toDataURL('image/jpeg', 0.7); }
+          URL.revokeObjectURL(url); resolve(data);
+        } catch (e) { URL.revokeObjectURL(url); reject(e); }
+      };
+      im.onerror = function () { URL.revokeObjectURL(url); reject(new Error('unreadable')); };
+      im.src = url;
+    });
+  }
+  function coverSaved(img) {
+    if (S.item) S.item.coverImg = img;
+    var box = PC.byId('pcCoverUp'); if (box && S.item) box.outerHTML = coverUploadHtml(S.item, readOnly());
+    var pt = S.item && S.item.party, list = PC.byId('pcParty');
+    if (pt && list) {
+      pt.myCover = img;
+      (pt.episodes || []).forEach(function (e) { if (e.mine) { if (img) { if (e.art && e.art.type !== 'img') e.genArt = e.art; e.art = { type: 'img', src: img }; } else if (e.genArt) e.art = e.genArt; else e.art = { type: 'gen', title: e.show, sub: e.tagline }; } });
+      list.outerHTML = partyHtml(pt); paintGenCovers(PC.byId('pcStep') || document);
+    }
+    coverMsg(img ? 'Saved. Your cover is on the Listening Party.' : 'Removed. The listening list uses the built-in cover.', 'ok');
+  }
+  document.addEventListener('change', function (e) {
+    if (!e.target || e.target.id !== 'pcCoverFile' || !e.target.files || !e.target.files[0]) return;
+    var f = e.target.files[0];
+    if (!/^image\x2f(png|jpe?g|webp|gif)$/i.test(f.type || '')) { coverMsg('That kind of picture can’t be opened here. In Canva, download it as PNG or JPG.', 'error'); e.target.value = ''; return; }
+    if (f.size > 25 * 1024 * 1024) { coverMsg('That file is very large. Download it from Canva as a PNG or JPG and try again.', 'error'); e.target.value = ''; return; }
+    coverMsg('Uploading…');
+    coverSquare(f).then(function (img) {
+      return PC.rpc('saveCoverImage', { classId: PC.state.classId, img: img, as: asArg() }, { retry: true }).then(function (r) { coverSaved(r.img); });
+    }).catch(function (err) { coverMsg(err && err.server ? err.message : 'That picture couldn’t be opened. In Canva, download it as PNG or JPG and try again.', 'error'); var i = PC.byId('pcCoverFile'); if (i) i.value = ''; });
+  });
+  A.coverRemove = function (el) {
+    if (!confirm('Remove your cover? The listening list will use the built-in cover until you upload another.')) return;
+    el.disabled = true; coverMsg('Removing…');
+    PC.rpc('saveCoverImage', { classId: PC.state.classId, remove: true, as: asArg() }, { retry: true }).then(function () { coverSaved(''); }).catch(function (err) { el.disabled = false; coverMsg(err.message, 'error'); });
+  };
+
   STEP_VIEWS.fields = function (body, u, a, next) {
     loadItem(body, a, function (item) {
       var ro = readOnly();
@@ -601,10 +767,10 @@
       var data = item.data || {}, vals = Object.assign({}, data.f || {});
       S.fieldsData = vals; S.selfData = data.self || null;
       var canvaKey = a.id === 'cover' ? 'cover' : a.id === 'script' ? 'runsheet' : '';
-      body.innerHTML = '<section class="pc-card pc-fields-card' + (a.id === 'script' ? ' pc-episode-planner' : '') + '">' + gradedHead(u, a) + stepHeading(a) + (a.assignment ? assignmentHtml(S.home.processAssignment) : '') + (a.id === 'script' ? plannerIntro() : promptHtml(a)) +
+      body.innerHTML = '<section class="pc-card pc-fields-card' + (a.id === 'script' ? ' pc-episode-planner' : ' pc-has-rail') + '">' + gradedHead(u, a) + stepHeading(a) + (a.assignment ? assignmentHtml(S.home.processAssignment) : '') + (a.id === 'script' ? plannerIntro() : promptHtml(a)) +
         (canvaKey ? '<div class="pc-row">' + canvaBtn(canvaKey, CANVA_LABEL[canvaKey]) + '</div>' : '') + howScored(item) +
-        feedbackHtml(item, a) + '<div id="pcOffer" class="pc-offer" hidden></div>' +
-        '<div class="pc-write-wrap" id="pcWriteWrap"><aside class="pc-write-side"><div class="pc-checklist" id="pcChecklist"></div></aside>' +
+        feedbackHtml(item, a) + teacherNotesHtml(item, a, vals) + '<div id="pcOffer" class="pc-offer" hidden></div>' + (a.id === 'cover' ? coverUploadHtml(item, ro) : '') +
+        '<div class="pc-write-wrap" id="pcWriteWrap"><aside class="pc-write-side"' + (a.id === 'script' ? '' : ' tabindex="0" aria-label="Checklist"') + '><div class="pc-checklist" id="pcChecklist"></div></aside>' +
         '<div class="pc-write-main" id="pcForm">' + (a.fields || []).map(function (fd) { return a.id === 'script' ? plannerField(fd, vals, ro) : fieldHtml(fd, vals, ro); }).join('') + '</div></div>' +
         selfPanelHtml(item, S.selfData, ro, false) + saveBar(item, a.title) + nextBtn(next) + '</section>';
       var root = body.querySelector('.pc-fields-card');
@@ -613,6 +779,7 @@
         var f = read().f;
         (a.fields || []).forEach(function (fd) { var el = root.querySelector('.pc-fld[data-fid="' + fd.id + '"]'); if (el) el.hidden = !fieldShown(fd, f); });
         var cl = PC.byId('pcChecklist'); if (cl) cl.innerHTML = checklistHtml(a, f);
+        fitTitles(root);
         root.querySelectorAll('.pc-fmeta').forEach(function (m) { var id = m.dataset.meta; m.innerHTML = '<span class="pc-wordcount">' + PC.plural(PC.words(f[id]), 'word') + '</span>' + PC.stats.chipsHtml(PC.stats.get(id) || (item.stats || {})[id], f[id]); });
         root.querySelectorAll('.pc-radio').forEach(function (r) { r.classList.toggle('is-on', !!r.querySelector('input:checked')); });
         root.querySelectorAll('[data-open]').forEach(function (b) {
@@ -641,7 +808,10 @@
       });
       S.selfOnChange = function () { PC.guard.changed(); refresh(); };
       refresh();
-      if (PC.store.get('pcFocusPref', false) && !ro && (a.fields || []).some(function (fd) { return fd.focus; })) A.focusMode();
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitTitles(document); });   // the title font may arrive after the first draw
+      // 2026-11-25a: the page no longer jumps into focus mode by itself while it loads (it crashed every Chrome tab on
+      // Book Review's Rough Draft). Focus mode is one click, and the button says so when it was used last time.
+      if (PC.store.get('pcFocusPref', false) && !ro) Array.prototype.forEach.call(body.querySelectorAll('[data-act="focusMode"]'), function (b) { b.classList.add('primary'); b.textContent = '⤢ Continue in focus mode'; });
     });
   };
   A.rowAdd = function (el) {
@@ -862,25 +1032,123 @@
   function linkify(text) {
     return esc(text).replace(/https?:\/{2}[^\s<]+[^\s<.,;:!?)\]\x27\x22]/g, function (m) { return '<a href="' + m + '" target="_blank" rel="noopener">' + m + '</a>'; });
   }
+  // ---------- Listening Party: the listening list and "Listen first" (2026-11-12a) ----------
+  // item.party comes from the server (pcPartyFor_): the episodes classmates TURNED IN, each with its cover, and the one
+  // episode this student was given to start with. Nothing here is typed or saved by the student.
+  function epVerb(e) { return e.medium === 'video' ? 'Watch' : 'Listen'; }
+  function epNames(e) { var n = e.names || []; return n.length > 3 ? n.slice(0, 3).join(', ') + ' + ' + (n.length - 3) + ' more' : n.join(n.length === 2 ? ' & ' : ', '); }
+  function epArtHtml(e) {
+    var art = e.art || {}, label = 'Cover art for ' + e.show;
+    // The built-in cover is always underneath, so a picture that fails to load never leaves an empty square.
+    var gen = '<span class="pc-ep-art-gen" role="img" aria-label="' + esc(label) + '" data-cover-title="' + esc(art.title || e.show) + '" data-cover-sub="' + esc(art.sub || e.tagline || '') + '"></span>';
+    if (art.type === 'img') return '<img class="pc-ep-art-img" src="' + esc(art.src) + '" alt="' + esc(label) + '">';   // uploaded on Cover Art (2026-11-17a)
+    if (art.type === 'yt') return gen + '<img class="pc-ep-art-img" src="' + esc(art.src) + '" alt="" loading="lazy" onerror="this.remove()">';
+    return gen;
+  }
+  function epChip(party, id) {
+    if (!party || !id) return '';
+    var e = (party.episodes || []).filter(function (x) { return x.id === id; })[0];
+    return e ? '<span class="pc-post-show">' + esc(e.show) + '</span>' : '';
+  }
+  function epCardHtml(e, big) {
+    var tags = (e.first ? '<span class="pc-ep-tag is-first">' + epVerb(e) + ' first</span>' : '') + (e.mine ? '<span class="pc-ep-tag is-mine">Yours</span>' : '') +
+      (e.needs && !e.first ? '<span class="pc-ep-tag is-needs">Needs a first listener</span>' : '');
+    return '<article class="pc-ep' + (e.first ? ' is-first' : '') + (e.mine ? ' is-mine' : '') + (big ? ' is-big' : '') + '" data-ep="' + esc(e.id) + '">' +
+      '<a class="pc-ep-art" href="' + esc(e.link) + '" target="_blank" rel="noopener" aria-label="' + esc(epVerb(e) + ': ' + e.show) + ' (opens in a new tab)">' + epArtHtml(e) + '<span class="pc-ep-kind">' + (e.medium === 'video' ? '▶ Video' : e.medium === 'audio' ? '♪ Audio' : '♪') + (e.length ? ' · ' + esc(e.length) : '') + '</span></a>' +
+      '<div class="pc-ep-body">' + (tags ? '<div class="pc-ep-tags">' + tags + '</div>' : '') +
+      '<h4><a href="' + esc(e.link) + '" target="_blank" rel="noopener">' + esc(e.show) + ' <span aria-hidden="true">↗</span></a></h4>' +
+      (e.title && e.title !== e.show ? '<p class="pc-ep-title">' + esc(e.title) + '</p>' : '') +
+      '<p class="pc-ep-by">' + esc(epNames(e)) + '</p>' +
+      (e.notes ? '<p class="pc-ep-notes">' + esc(e.notes) + '</p>' : '') +
+      (e.mine || e.noReply ? '' : '<button type="button" class="pc-link pc-ep-reply" data-act="epReply" data-ep="' + esc(e.id) + '">Reply to this episode ↓</button>') + '</div></article>';
+  }
+  function partyHtml(party) {
+    if (!party) return '';
+    var eps = party.episodes || [], first = eps.filter(function (e) { return e.first; })[0];
+    var h = '<section class="pc-party" id="pcParty" aria-label="Listening list">';
+    if (first) h += '<div class="pc-party-first"><p class="pc-party-first-lead"><b>🎧 ' + epVerb(first) + ' to this one first.</b> Every episode has someone starting with it, so nobody’s work goes unheard. Then choose one more from the list.</p>' + epCardHtml(first, true) + '</div>';
+    else if (party.preview) h += '<p class="pc-party-note">Each student sees one classmate’s episode here to start with (“Listen first”). It is chosen when they open this page, from the episodes turned in so far.</p>';
+    else if (eps.some(function (e) { return !e.mine; })) h += '<p class="pc-party-note">Pick any two episodes below.</p>';
+    h += '<div class="pc-party-head"><h3>Listening list</h3><span class="pc-muted pc-small">' + (eps.length ? PC.plural(eps.length, 'episode') + ' turned in so far. The show name opens the episode.' : '') + '</span></div>';
+    if (!eps.length) h += '<p class="pc-empty">No episodes yet. An episode appears here, with its cover, as soon as its makers turn in Final Episode.</p>';
+    else h += '<div class="pc-eplist">' + eps.filter(function (e) { return !e.first; }).map(function (e) { return epCardHtml(e, false); }).join('') + '</div>';
+    if (eps.length && !party.mineId && !party.preview) h += '<p class="pc-party-note">Your episode isn’t on the list yet. It appears once you turn in Final Episode.</p>';
+    return h + '</section>';
+  }
+  // Built-in covers (no Canva cover link, not on YouTube): the cover maker's design, drawn once per show at a small size.
+  var GEN_COVERS = {};
+  function paintGenCovers(root) {
+    var todo = Array.prototype.slice.call(root.querySelectorAll('.pc-ep-art-gen:not(.is-done)'));
+    if (!todo.length) return;
+    Promise.resolve(document.fonts ? document.fonts.ready : null).then(function next() {
+      var el = todo.shift(); if (!el || !el.isConnected) { if (todo.length) next(); return; }
+      var t = el.dataset.coverTitle || '', sub = el.dataset.coverSub || '', k = t + '\n' + sub;
+      try {
+        if (!GEN_COVERS[k]) { var big = coverCanvas(t, sub), small = document.createElement('canvas'); small.width = small.height = 400; small.getContext('2d').drawImage(big, 0, 0, 400, 400); GEN_COVERS[k] = small.toDataURL('image/jpeg', 0.86); big.width = big.height = 1; }
+        el.style.backgroundImage = 'url(' + GEN_COVERS[k] + ')'; el.classList.add('is-done');
+      } catch (e) { el.classList.add('is-done'); }
+      if (todo.length) setTimeout(next, 0);
+    });
+  }
+  // ---------- Showcase (2026-11-19a): the finished episodes, read-only, for colleagues with the link ----------
+  PC.views.showcase = function (app) {
+    var token = PC.state.showcase || '';
+    app.innerHTML = '<section class="pc-card pc-skeleton"><p>Opening the podcast showcase…</p></section>';
+    PC.rpc('getShowcase', { token: token }, { retry: true }).then(function (sc) {
+      try { document.title = sc.title + ' · Podcast Studio'; } catch (e) {}
+      var many = sc.classes.length > 1;
+      app.innerHTML = '<div class="pc-showcase">' +
+        '<header class="pc-sc-hero"><div class="pc-eyebrow">🎙️ Podcast Studio' + (sc.teacher ? ' · shared by ' + esc(sc.teacher) : '') + '</div><h1>' + esc(sc.title) + '</h1>' +
+        '<p>Episodes made by our students. Click a cover or a show name to ' + 'listen or watch (it opens in a new tab).</p>' +
+        (many ? '<nav class="pc-sc-jump" aria-label="Classes">' + sc.classes.map(function (c) { return '<a href="#sc_' + esc(c.classId) + '" data-act="scJump" data-class="' + esc(c.classId) + '">' + esc(c.label) + '</a>'; }).join('') + '</nav>' : '') +
+        '</header>' +
+        sc.classes.map(function (c) {
+          return '<section class="pc-sc-class" id="sc_' + esc(c.classId) + '" data-class="' + esc(c.classId) + '"><div class="pc-party-head"><h2>' + esc(c.label) + '</h2><span class="pc-muted pc-small pc-sc-count"></span></div>' +
+            '<div class="pc-sc-body"><div class="pc-loading"><span class="pc-spinner" aria-hidden="true"></span>Loading episodes…</div></div></section>';
+        }).join('') +
+        '<p class="pc-small pc-muted pc-sc-foot">Read-only. Nothing here can be changed, and no grades or student work beyond the finished episodes are shown.</p></div>';
+      // One class at a time: each comes with its covers.
+      (function next(i) {
+        var c = sc.classes[i]; if (!c) return;
+        var sec = app.querySelector('.pc-sc-class[data-class="' + c.classId + '"]'), body = sec && sec.querySelector('.pc-sc-body');
+        PC.rpc('getShowcaseClass', { token: token, classId: c.classId }, { retry: true }).then(function (r) {
+          var eps = r.episodes || [];
+          if (sec) sec.querySelector('.pc-sc-count').textContent = eps.length ? PC.plural(eps.length, 'episode') : '';
+          if (body) body.innerHTML = eps.length ? '<div class="pc-eplist">' + eps.map(function (e) { e.noReply = true; return epCardHtml(e, false); }).join('') + '</div>' : '<p class="pc-empty">No episodes turned in yet.</p>';
+          if (body) paintGenCovers(body);
+          next(i + 1);
+        }).catch(function (e) { if (body) body.innerHTML = '<p class="pc-error">' + esc(e.message) + '</p>'; next(i + 1); });
+      })(0);
+    }).catch(function (e) {
+      app.innerHTML = '<section class="pc-card pc-sc-closed"><h1>Podcast showcase</h1><p>' + esc(e.message) + '</p></section>';
+    });
+  };
+  A.scJump = function (el) { var t = PC.byId('sc_' + el.dataset.class); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  A.epReply = function (el) {
+    var post = document.querySelector('.pc-post[data-ep="' + el.dataset.ep + '"]');
+    if (!post) { PC.toast('They haven’t posted in the Listening Party yet. Listen now, and reply when their post appears.'); return; }
+    post.scrollIntoView({ block: 'center', behavior: 'smooth' }); var box = post.querySelector('.pc-reply-text'); if (box) setTimeout(function () { box.focus(); }, 350);
+  };
   function drawDiscussion(body, u, a, item, next) {
     var d = item.discussion, ro = readOnly(), posts = d.posts || [];
     var top = posts.filter(function (p) { return !p.parentId; }), replies = posts.filter(function (p) { return p.parentId; });
     var h = '<section class="pc-card pc-discuss">' + gradedHead(u, a) + stepHeading(a) + promptHtml(a) +
       howScored(item) +
-      feedbackHtml(item, a);
+      feedbackHtml(item, a) + (item.party ? coverUploadHtml(Object.assign(item, { coverImg: item.party.myCover || '' }), ro) : '') + partyHtml(item.party);
     if (!top.some(function (p) { return p.mine; }) && !ro) {
       h += '<div class="pc-compose"><label class="pc-field"><span>Your post</span><textarea id="pcPostText" class="pc-input" rows="5" maxlength="8000">' + esc(PC.store.get(draftKey(''), '')) + '</textarea></label>' +
-        '<div class="pc-row"><button type="button" class="pc-btn primary" data-act="post">Post</button><span class="pc-small pc-muted">Post first. Then you’ll see your classmates’ posts and can reply.</span></div></div>';
+        '<div class="pc-row"><button type="button" class="pc-btn primary" data-act="post">Post</button><span class="pc-small pc-muted">' + (d.open ? 'You can reply to classmates below before or after you post yours.' : 'Post first. Then you’ll see your classmates’ posts and can reply.') + '</span></div></div>';
     }
     if (!d.unlocked) h += '<p class="pc-locked-note">' + PC.plural(d.count || 0, 'classmate has', 'classmates have') + ' posted. Their posts appear once you post yours.</p>';
     h += '<div class="pc-thread">' + top.map(function (p) {
       var rs = replies.filter(function (r) { return r.parentId === p.id; });
-      return '<article class="pc-post' + (p.mine ? ' is-mine' : '') + '" data-id="' + esc(p.id) + '"><header><b>' + esc(p.mine ? 'You' : p.name) + '</b><time>' + esc(PC.fmtDate(p.createdAt, true)) + (p.editedAt ? ' · edited' : '') + '</time>' + (p.mine && !ro ? '<button type="button" class="pc-link" data-act="editPost" data-id="' + esc(p.id) + '">Edit</button>' : '') + '</header>' +
+      return '<article class="pc-post' + (p.mine ? ' is-mine' : '') + '" data-id="' + esc(p.id) + '"' + (p.ep ? ' data-ep="' + esc(p.ep) + '"' : '') + '><header><b>' + esc(p.mine ? 'You' : p.name) + '</b>' + epChip(item.party, p.ep) + '<time>' + esc(PC.fmtDate(p.createdAt, true)) + (p.editedAt ? ' · edited' : '') + '</time>' + (p.mine && !ro ? '<button type="button" class="pc-link" data-act="editPost" data-id="' + esc(p.id) + '">Edit</button>' : '') + '</header>' +
         '<div class="pc-post-text">' + linkify(p.text) + '</div>' +
         (rs.length ? '<div class="pc-replies">' + rs.map(function (r) { return '<div class="pc-reply' + (r.mine ? ' is-mine' : '') + '" data-id="' + esc(r.id) + '"><header><b>' + esc(r.mine ? 'You' : r.name) + '</b><time>' + esc(PC.fmtDate(r.createdAt, true)) + (r.editedAt ? ' · edited' : '') + '</time>' + (r.mine && !ro ? '<button type="button" class="pc-link" data-act="editPost" data-id="' + esc(r.id) + '">Edit</button>' : '') + '</header><div class="pc-post-text">' + linkify(r.text) + '</div></div>'; }).join('') + '</div>' : '') +
         (d.unlocked && !ro ? '<div class="pc-reply-box" data-parent="' + esc(p.id) + '"><textarea class="pc-input pc-reply-text" rows="2" maxlength="8000" placeholder="Reply" aria-label="Reply to ' + esc(p.mine ? 'your post' : p.name) + '">' + esc(PC.store.get(draftKey(p.id), '')) + '</textarea><button type="button" class="pc-btn small" data-act="reply" data-parent="' + esc(p.id) + '">Reply</button></div>' : '') + '</article>';
     }).join('') + '</div>' + (item.selfSpec && top.some(function (p) { return p.mine; }) ? selfPanelHtml(item, S.selfData, ro, true) : '') + nextBtn(next) + '</section>';
     body.innerHTML = h;
+    paintGenCovers(body);
     // A discussion's self-assessment saves by itself a moment after the student stops (like every other box).
     S.selfOnChange = function () { S.selfDirty = true; var m = PC.byId('pcSelfMsg'); if (m) m.textContent = 'Saving soon…'; clearTimeout(S.selfTimer); S.selfTimer = setTimeout(discSelfSave, 1500); };
     PC.guard.registerExtra('self', function () { return !!(S.selfDirty && S.item && S.item.form === 'discussion' && PC.byId('pcSelf')); });

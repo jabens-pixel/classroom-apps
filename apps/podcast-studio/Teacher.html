@@ -25,13 +25,35 @@
     PC.rpc('rememberTeacherClass', { classId: id }).catch(function () {});
   }
   PC.loadDash = function (cb) {
-    PC.rpc('getTeacherDashboard', { classId: cid() }, { retry: true }).then(function (d) { T.dash = d; if (cb) cb(null, d); }).catch(function (e) { if (cb) cb(e); });
+    PC.rpc('getTeacherDashboard', { classId: cid() }, { retry: true }).then(function (d) { T.dash = d; if (cb) cb(null, d); dateSyncToast(d.dateSync); }).catch(function (e) { if (cb) cb(e); });
   };
+  // Due dates both ways (2026-11-18a): what the app took from Canvas, or sent to it, on this load.
+  function dateSyncText(ds) {
+    if (!ds) return '';
+    var bits = [];
+    if ((ds.fromCanvas || []).length) bits.push('Due dates changed in Canvas are in the app now: ' + ds.fromCanvas.map(function (x) { return x.label + ' (' + x.what + ')'; }).join('; ') + '.');
+    if ((ds.toCanvas || []).length) bits.push('Sent to Canvas the dates that hadn’t reached it: ' + ds.toCanvas.map(function (x) { return x.label; }).join('; ') + '.');
+    return bits.join(' ');
+  }
+  // The week window (or a push from it) brought dates in from Canvas: redraw the dashboard when it closes.
+  var pcCloseModal0 = PC.closeModal;
+  PC.closeModal = function () {
+    pcCloseModal0();
+    if (T.weekDatesStale) { T.weekDatesStale = false; if (PC.state.view === 'dashboard') PC.loadDash(function (err) { if (!err && PC.state.view === 'dashboard') drawDash(PC.byId('app')); }); }
+  };
+  function dateSyncToast(ds) { var t = dateSyncText(ds); if (t) setTimeout(function () { PC.toast(t); }, 400); }
+  /** After a Push or the week window brought dates in from Canvas: the dashboard shows them too. */
+  function afterDateSync(ds) {
+    if (!ds || !(ds.fromCanvas || []).length) return;
+    PC.rpc('getTeacherDashboard', { classId: cid() }, { retry: true }).then(function (d) {
+      T.dash = d; if (PC.state.view === 'dashboard' && PC.byId('pcModal').hidden && !T.gbPushBusy) drawDash(PC.byId('app'));
+    }).catch(function () {});
+  }
 
   // ---------------------------------------------------------------- dashboard
   PC.views.dashboard = function (app) {
     clearInterval(T.hubTimer);
-    if (!pickClass()) { app.innerHTML = newClassCard(true); bindNewClass(); return; }
+    if (!pickClass()) { app.innerHTML = newClassCard(true) + ((PC.boot.deletedClasses || []).length ? '<p style="text-align:center"><button type="button" class="pc-btn ghost" data-act="deletedClasses">Deleted classes (' + PC.boot.deletedClasses.length + ')</button></p>' : ''); bindNewClass(); return; }
     if (!T.dash || T.dash.klass.classId !== cid()) app.innerHTML = '<section class="pc-card pc-skeleton"><p>Opening your class…</p></section>';
     else drawDash(app);
     PC.loadDash(function (err) {
@@ -59,9 +81,9 @@
     var focused = document.activeElement && app.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
     if (focused && app.querySelector('.pc-dash')) return;   // never repaint a field being typed in
     var rel = (T.dash.settings || {}).release || {}, nothingOpen = !Object.keys(rel).some(function (k) { return rel[k] === true; });
-    app.innerHTML = '<div class="pc-dash">' + bannerHtml() + switcherHtml() + gradingCard() + gradebookCard() + studentsCard() +
+    app.innerHTML = '<div class="pc-dash">' + bannerHtml() + closedStrip() + switcherHtml() + gradingCard() + gradebookCard() + studentsCard() +
       '<details class="pc-card pc-fold" id="pcSetup"' + (nothingOpen || T.setupOpen ? ' open' : '') + '><summary><h2>Release &amp; Resources</h2><span class="pc-muted">Open each week to students, your Canva template links, and the Canvas link</span></summary>' +
-      releaseCard() + canvaCard() + canvasCard() + '</details></div>';
+      closedPanel() + releaseCard() + canvaCard() + canvasCard() + '</details></div>';
     var s = PC.byId('pcSetup'); if (s) s.addEventListener('toggle', function () { T.setupOpen = s.open; });
   }
 
@@ -73,7 +95,7 @@
       '<h1>Podcast Studio</h1><div class="pc-book-author">' + (wk ? 'Students are on <b>Week ' + wk.n + ': ' + esc(wk.title) + '</b>' : 'No week is open to students yet. Open Week 1 in Release &amp; Resources (bottom of this page).') + '</div>' +
       '<div class="pc-banner-sora"><span class="pc-chip">Shows named: <b>' + named + '</b> of ' + n + '</span><span class="pc-chip">In a crew: <b>' + crews + '</b></span></div></div>' +
       '<div class="pc-banner-side"><div class="pc-joincode" title="Students join with this code"><span>Class code</span><b>' + esc(k.joinCode) + '</b></div>' +
-      '<div class="pc-row"><button type="button" class="pc-btn small" data-act="studentView">Student view</button><button type="button" class="pc-btn small ghost" data-act="renameClass">Rename</button></div></div></section>';
+      '<div class="pc-row"><button type="button" class="pc-btn small" data-act="studentView">Student view</button><button type="button" class="pc-btn small ghost" data-act="renameClass">Rename / delete</button>' + (PC.shareBtnHtml ? PC.shareBtnHtml() : '') + '</div></div></section>';
   }
   function pct(a, n) { return n ? Math.round(a / n * 1000) / 10 : 0; }
   /** The week students are on: the newest week with anything open. */
@@ -87,7 +109,7 @@
     return '<nav class="pc-switcher" aria-label="Your classes">' + cl.map(function (c) {
       var on = c.classId === cid();
       return '<button type="button" class="pc-class-pill' + (on ? ' is-on' : '') + '" data-act="switchClass" data-class="' + esc(c.classId) + '" aria-pressed="' + on + '">' + esc(c.className) + (c.period ? '<span class="pc-class-pill-period">P' + esc(c.period) + '</span>' : '') + '</button>';
-    }).join('') + '<button type="button" class="pc-class-pill is-add" data-act="newClass">+ New class</button></nav>';
+    }).join('') + '<button type="button" class="pc-class-pill is-add" data-act="newClass">+ New class</button>' + deletedPill() + '</nav>';
   }
   A.switchClass = function (el) { T.classId = el.dataset.class; rememberClass(T.classId); T.dash = null; PC.render(); };
   A.studentView = function () { PC.state.role = 'student'; PC.state.classId = cid(); PC.state.as = ''; PC.go('home'); };
@@ -108,9 +130,44 @@
   A.newClass = function () { PC.modal(newClassCard(false).replace('<section class="pc-card">', '<div>').replace(/<\/section>$/, '</div>') + '<p><button class="pc-btn ghost" onclick="PC.closeModal()">Cancel</button></p>'); bindNewClass(); };
   A.renameClass = function () {
     var k = T.dash.klass;
-    PC.modal('<h2 id="pcModalTitle">Rename class</h2><label class="pc-field"><span>Class name</span><input class="pc-input" id="rnName" maxlength="120" value="' + esc(k.className) + '"></label><label class="pc-field"><span>Period</span><input class="pc-input" id="rnPeriod" maxlength="30" value="' + esc(k.period) + '"></label><div class="pc-row"><button class="pc-btn primary" id="rnSave">Save</button><button class="pc-btn" onclick="PC.closeModal()">Cancel</button></div>');
+    PC.modal('<h2 id="pcModalTitle">Rename class</h2><label class="pc-field"><span>Class name</span><input class="pc-input" id="rnName" maxlength="120" value="' + esc(k.className) + '"></label><label class="pc-field"><span>Period</span><input class="pc-input" id="rnPeriod" maxlength="30" value="' + esc(k.period) + '"></label><div class="pc-row"><button class="pc-btn primary" id="rnSave">Save</button><button class="pc-btn" onclick="PC.closeModal()">Cancel</button></div><div style="margin-top:22px;padding-top:14px;border-top:1px solid rgba(0,0,0,.15)"><h3 style="margin:0 0 4px">Delete this class</h3><p class="pc-muted" style="margin:0 0 10px">Hides it from you and your students. Work and grades are kept, and you can restore it.</p><button type="button" class="pc-btn is-danger" data-act="deleteClass">Delete class…</button></div>');
     PC.byId('rnSave').onclick = function () { this.disabled = true; PC.rpc('renameClass', { classId: cid(), className: PC.byId('rnName').value, period: PC.byId('rnPeriod').value }, { retry: true }).then(function (r) { PC.boot.classes = r.classes; PC.closeModal(); T.dash = null; PC.render(); }).catch(function (e) { PC.toast(e.message, 'error'); }); };
   };
+  // 2026-11-25: Delete class hides it from the teacher and the students; work and grades are kept, Deleted classes restores it.
+  A.deleteClass = function () {
+    var k = T.dash.klass;
+    PC.modal('<h2 id="pcModalTitle">Delete “' + esc(k.className) + '”?</h2><p>The class disappears from your class list, and students no longer see it in the app. <b>Their work and grades are kept</b>, and you can bring the class back any time from <b>Deleted classes</b>. Nothing changes in Canvas.</p><div class="pc-row"><button class="pc-btn primary" id="dcYes">Delete class</button><button class="pc-btn" onclick="PC.closeModal()">Cancel</button></div>');
+    PC.byId('dcYes').onclick = function () {
+      this.disabled = true;
+      PC.rpc('deleteClass', { classId: cid() }, { retry: true }).then(function (r) {
+        PC.boot.classes = r.classes; PC.boot.deletedClasses = r.deleted; PC.closeModal(); T.classId = ''; T.dash = null;
+        PC.toast('Class deleted. Its work is kept: Deleted classes brings it back.'); PC.render();
+      }).catch(function (e) { PC.toast(e.message, 'error'); });
+    };
+  };
+  function deletedListHtml(list) {
+    if (!list || !list.length) return '<p class="pc-muted">No deleted classes.</p>';
+    return '<ul class="pc-deleted-list" style="list-style:none;margin:0 0 12px;padding:0">' + list.map(function (c) {
+      return '<li style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid rgba(0,0,0,.12)"><span><b>' + esc(c.className) + '</b>' + (c.period ? ' · Period ' + esc(c.period) : '') +
+        (c.deletedAt ? ' <span class="pc-muted">· deleted ' + esc(new Date(c.deletedAt).toLocaleDateString()) + '</span>' : '') + '</span><button type="button" class="pc-btn small" data-act="restoreClass" data-class="' + esc(c.classId) + '">Restore</button></li>';
+    }).join('') + '</ul>';
+  }
+  A.deletedClasses = function () {
+    PC.modal('<h2 id="pcModalTitle">Deleted classes</h2><p class="pc-muted">Restoring a class brings it back with all its students, work and grades.</p><div id="dcList">' + (PC.boot.deletedClasses ? deletedListHtml(PC.boot.deletedClasses) : '<p class="pc-muted">Loading…</p>') + '</div><p><button class="pc-btn" onclick="PC.closeModal()">Close</button></p>');
+    PC.rpc('getDeletedClasses', {}, { retry: true }).then(function (r) { PC.boot.deletedClasses = r.deleted; var box = PC.byId('dcList'); if (box) box.innerHTML = deletedListHtml(r.deleted); })
+      .catch(function (e) { var box = PC.byId('dcList'); if (box) box.innerHTML = '<p class="pc-form-msg" role="alert">' + esc(e.message) + '</p>'; });
+  };
+  A.restoreClass = function (el) {
+    el.disabled = true;
+    PC.rpc('restoreClass', { classId: el.dataset.class }, { retry: true }).then(function (r) {
+      PC.boot.classes = r.classes; PC.boot.deletedClasses = r.deleted; T.classId = r.classId; rememberClass(r.classId); T.dash = null; PC.closeModal();
+      PC.toast('Class restored.'); PC.go('dashboard');
+    }).catch(function (e) { el.disabled = false; PC.toast(e.message, 'error'); });
+  };
+  function deletedPill() {
+    var n = (PC.boot.deletedClasses || []).length;
+    return n ? '<button type="button" class="pc-class-pill" data-act="deletedClasses" title="Classes you deleted. Their work is kept.">Deleted classes (' + n + ')</button>' : '';
+  }
 
   // ---------------------------------------------------------------- Grading card
   function hubHeadline() {
@@ -156,7 +213,8 @@
     var busy = T.busy[t.key];
     var menu = '<details class="pc-more"><summary aria-label="More actions for ' + esc(t.label) + '" title="More actions">⋯</summary><div class="pc-menu" role="menu">' +
       '<button type="button" role="menuitem" data-act="tileCanvas" data-key="' + esc(t.key) + '">' + (linked ? 'Due dates &amp; Canvas (' + esc(g.unitLabel) + ')…' : 'Set up Canvas…') + '</button>' +
-      '<button type="button" role="menuitem" data-act="tileCsv" data-key="' + esc(t.key) + '"' + (busy ? ' disabled' : '') + '>Download Canvas CSV</button><hr>' +
+      '<button type="button" role="menuitem" data-act="tileCsv" data-key="' + esc(t.key) + '"' + (busy ? ' disabled' : '') + '>Download Canvas CSV</button>' +
+      (t.key === 'w3_episode' || t.key === 'w3_party' ? '<button type="button" role="menuitem" data-act="shareShowcase">Share page for parents &amp; others…</button>' : '') + '<hr>' +
       '<button type="button" role="menuitem" class="' + (t.allExcluded ? 'is-count' : 'is-nograde') + '" data-act="tileNoGrade" data-key="' + esc(t.key) + '" data-on="' + (!t.allExcluded) + '">' + (t.allExcluded ? '↺ Count it again' : 'Don’t grade for this class') + '</button></div></details>';
     return '<article class="pc-tile pc-tile-' + t.kind + (t.released ? ' is-released' : ' is-hidden') + (status === 'needs' ? ' has-needs' : '') + (t.allExcluded ? ' is-nograde' : '') + '" style="--acc:' + (WEEK_ACC[t.week] || '#4a4f7a') + '" aria-label="' + esc(t.label) + '">' +
       '<header class="pc-tile-head" data-act="openMarking" data-key="' + esc(t.key) + '"><div class="pc-tile-id"><span class="pc-eyebrow">' + esc(g.unitLabel) + ' · ' + esc(t.kind === 'quiz' ? 'Quiz' : t.kind === 'discussion' ? 'Discussion' : t.type === 'criteria' ? 'Your rubric' : t.type === 'rubric' ? 'Rubric' : 'Complete / incomplete') + '</span><h4 class="pc-tile-title">' + esc((t.icon ? t.icon + ' ' : '') + t.kindLabel) + '</h4>' +
@@ -189,24 +247,25 @@
   };
   function pushSummary(r) {
     if (r.notInCanvas) return 'Not in Canvas yet.';
-    var bits = ['Sent ' + PC.plural(r.sent || 0, 'score') + (r.comments ? ' and ' + PC.plural(r.comments, 'comment') : '') + ' to Canvas' + (r.created ? ' (made the assignment)' : '') + '.'];
+    var bits = [dateSyncText(r.dateSync) || '', 'Sent ' + PC.plural(r.sent || 0, 'score') + (r.comments ? ' and ' + PC.plural(r.comments, 'comment') : '') + ' to Canvas' + (r.created ? ' (made the assignment)' : '') + '.'];
     if (r.excused && r.excused.length) bits.push(PC.plural(r.excused.length, 'student') + ' marked Excused.');
     if (r.unexcused && r.unexcused.length) bits.push('Excusal lifted for ' + r.unexcused.join(', ') + '.');
     if (r.unmarked && r.unmarked.length) bits.push('Not marked yet (left blank): ' + r.unmarked.join(', ') + '.');
     if (r.unmatched && r.unmatched.length) bits.push('Not found in the Canvas course: ' + r.unmatched.join(', ') + '.');
     (r.warnings || []).forEach(function (w) { bits.push(w); });
-    return bits.join(' ');
+    return bits.filter(Boolean).join(' ');
   }
   A.tilePush = function (el) {
     var key = el.dataset.key; T.busy[key] = true; el.disabled = true; setMsg(key, 'Sending to Canvas…');
     PC.rpc('pushCanvasGrades', { classId: cid(), itemKey: key }).then(function (r) {
-      T.busy[key] = false; setMsg(key, pushSummary(r));
+      T.busy[key] = false; setMsg(key, pushSummary(r)); afterDateSync(r.dateSync);
       (T.dash.hub.groups || []).forEach(function (g) { g.items.forEach(function (t) { if (t.key === key) t.canvas = { linked: true, lastPushAt: r.lastPushAt, htmlUrl: r.htmlUrl }; }); });
       refreshTilesKeepMsgs();
     }).catch(function (e) { T.busy[key] = false; setMsg(key, e.message); refreshTilesKeepMsgs(); });
   };
   function setMsg(key, m) { T.msgs[key] = m; var el = PC.byId('msg_' + key); if (el) el.textContent = m; }
   function refreshTilesKeepMsgs() { var tiles = PC.byId('pcHubTiles'); if (tiles) tiles.innerHTML = hubTilesHtml(); }
+  // Share page (2026-11-25d): A.shareShowcase lives in ShareWindow.html (the same file in every app).
   A.tileCsv = function (el) {
     closeMenu(el);
     var key = el.dataset.key;
@@ -247,37 +306,78 @@
   function openWeekCanvas(week, focusKey) {
     PC.modal('<h2 id="pcModalTitle">Week ' + week + ' · Due dates &amp; Canvas</h2><div class="pc-loading"><span class="pc-spinner" aria-hidden="true"></span>Asking Canvas…</div>', { wide: true });
     PC.rpc('getCanvasWeekSetup', { classId: cid(), week: week }).then(function (r) {
+      if (r.dateSync && (r.dateSync.fromCanvas || []).length) T.weekDatesStale = true;   // the dashboard catches up when the window closes
       var um = r.unitModule && r.unitModule.moduleId ? r.unitModule : null;
       var unitText = um ? 'Unit default: ' + (moduleNameOf(r, um.moduleId) || um.moduleName) : 'Unit default: no module';
       var weekSel = choiceValue(r.weekModule, '__unit');
       var rows = r.items.map(function (it) {
-        var id = it.key.replace(/[^A-Za-z0-9_]/g, ''), l = it.link, state = l ? '<a href="' + esc(l.htmlUrl) + '" target="_blank" rel="noopener">In Canvas ↗</a>' + (l.moduleName ? ' · module “' + esc(l.moduleName) + '”' : ' · no module') : 'Not in Canvas yet';
+        var id = it.key.replace(/[^A-Za-z0-9_]/g, ''), l = it.link, state = l ? (l.moduleName ? 'module “' + esc(l.moduleName) + '”' : 'no module') : 'Not in Canvas yet';
+        // 2026-11-09a (the 2026-10-29 cross-app rule): Open in Canvas, ↗ Push grades now and the last grade push on every row.
+        var tools = l ? '<div class="pc-wk-tools"><a class="pc-btn small ghost" href="' + esc(l.htmlUrl) + '" target="_blank" rel="noopener">Open in Canvas ↗</a><button type="button" class="pc-btn small pc-wk-push" data-key="' + esc(it.key) + '">↗ Push grades now</button><span class="pc-small pc-muted pc-wk-last" id="wkLast_' + id + '">' + (it.lastPushAt ? 'Last grade push: ' + esc(PC.fmtDate(it.lastPushAt, true)) : 'Grades not pushed yet') + '</span></div>' : '';
         var flags = (it.noGrade ? ' · <b>Not graded for this class</b>' + (l ? '' : ' (Save skips it)') : '') + (!it.released ? ' · Hidden from students, so it stays unpublished' : '');
         return '<div class="pc-wk-row' + (it.key === focusKey ? ' is-focus' : '') + '" data-key="' + esc(it.key) + '"><div class="pc-wk-name"><b>' + esc((it.icon ? it.icon + ' ' : '') + it.label) + '</b><small>' + it.points + ' pts · ' + state + flags + '</small></div>' +
-          dtField('wkDue_' + id, 'Due', it.dueAt, DUE_TIME) + dtField('wkOpen_' + id, 'Available from', it.unlockAt, OPEN_TIME) +
+          dtField('wkDue_' + id, 'Due', it.dueAt, DUE_TIME) + dtField('wkOpen_' + id, 'Available from', it.unlockAt, OPEN_TIME) + dtField('wkLock_' + id, 'Lock after', it.lockAt, DUE_TIME) +
           '<div style="display:flex;flex-direction:column;gap:6px;min-width:0"><label class="pc-wk-mod"><span>Module</span><select class="pc-input pc-wk-itemmod" data-key="' + esc(it.key) + '" data-orig="' + esc(choiceValue(it.itemModule, '__week')) + '">' + modOptions(r.modules || [], [['__week', 'Week’s module'], ['__none', '(No module)']], choiceValue(it.itemModule, '__week')) + '</select></label>' +
           // Assignment group for this assignment: preselected with where it is in Canvas now; sent only when changed.
-          ((r.groups || []).length ? '<label class="pc-wk-mod"><span>Assignment group</span><select class="pc-input pc-wk-group" data-key="' + esc(it.key) + '" data-orig="' + esc(it.groupId || '') + '">' + (it.groupId ? '' : '<option value="">Course default</option>') + (r.groups || []).map(function (g) { return '<option value="' + esc(g.id) + '"' + (String(g.id) === String(it.groupId || '') ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') + '</select></label>' : '') + '</div></div>';
+          ((r.groups || []).length ? '<label class="pc-wk-mod"><span>Assignment group</span><select class="pc-input pc-wk-group" data-key="' + esc(it.key) + '" data-orig="' + esc(it.groupId || '') + '">' + (it.groupId ? '' : '<option value="">Course default</option>') + (r.groups || []).map(function (g) { return '<option value="' + esc(g.id) + '"' + (String(g.id) === String(it.groupId || '') ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') + '</select></label>' : '') + '</div>' + tools + '</div>';
       }).join('');
       PC.modal('<h2 id="pcModalTitle">Week ' + week + ' · Due dates &amp; Canvas</h2>' +
-        '<p class="pc-muted">' + esc(r.course.courseName || 'Your Canvas course') + '. Save makes or updates every graded Week ' + week + ' assignment in Canvas, with these dates, in its module. Assignments that are open to students are published; hidden ones stay unpublished until you open them. Pick a date and the due time is 11:59 PM that day unless you change it.</p>' +
+        '<p class="pc-muted">' + esc(r.course.courseName || 'Your Canvas course') + '. Save makes or updates every graded Week ' + week + ' assignment in Canvas, with these dates, in its module. Assignments that are open to students are published; hidden ones stay unpublished until you open them. Pick a date and the due time is 11:59 PM that day unless you change it. Dates you change in Canvas come into the app on their own (the window shows them).</p>' +
+        (r.dateSync && (r.dateSync.fromCanvas || []).length ? '<p class="pc-ainote pc-wk-fromcanvas"><b>Changed in Canvas, now in the app:</b> ' + esc(r.dateSync.fromCanvas.map(function (x) { return x.label + ' (' + x.what + ')'; }).join('; ')) + '.</p>' : '') +
+        (r.dateSync && (r.dateSync.warnings || []).length ? '<p class="pc-small pc-muted">' + esc(r.dateSync.warnings.join(' ')) + '</p>' : '') +
         ((r.deletedInCanvas || []).length ? '<p class="pc-ainote"><b>Deleted in Canvas:</b> ' + esc(r.deletedInCanvas.join(', ')) + '. Save makes ' + (r.deletedInCanvas.length === 1 ? 'it' : 'them') + ' again, with these dates, in the module below.</p>' : '') +
         '<div class="pc-wk-week"><label class="pc-field"><span>Canvas module for Week ' + week + '</span><select class="pc-input" id="wkModule" data-orig="' + esc(weekSel) + '">' + modOptions(r.modules || [], [['__unit', unitText], ['__none', '(No module)']], weekSel) + '</select></label>' +
         '<p class="pc-small pc-muted">Every assignment below goes here unless you pick another module on its row. ' + (r.modulesError ? '<b class="pc-error">Couldn’t load the modules: ' + esc(r.modulesError) + '</b>' : 'The unit default is on the Canvas card (Release &amp; Resources).') + '</p></div>' +
         ((r.groups || []).length ? '<p class="pc-small pc-muted">Assignment group: change one on its row and Save moves it in Canvas. Pushing grades never changes the group, so you can also move assignments in Canvas.</p>' : (r.groupsError ? '<p class="pc-small pc-muted">' + esc(r.groupsError) + '</p>' : '')) +
         '<div class="pc-wk-rows">' + rows + '</div><p class="pc-form-msg" id="wkMsg" role="status"></p>' +
-        '<div class="pc-row pc-wk-foot"><button type="button" class="pc-btn ghost" onclick="PC.closeModal()">Cancel</button><button type="button" class="pc-btn primary" id="wkSave">Save to Canvas</button></div>', { wide: true });
+        '<div class="pc-row pc-wk-foot">' + (r.hub ? '' : '<button type="button" class="pc-btn ghost" id="wkCheckDates" title="Dates changed in Canvas are put into this window; Save sends them back">Check Canvas for Date Changes</button>') + '<span class="pc-grow"></span><button type="button" class="pc-btn ghost" onclick="PC.closeModal()">Cancel</button><button type="button" class="pc-btn primary" id="wkSave">Save to Canvas</button></div>', { wide: true });
       var f = focusKey && document.querySelector('.pc-wk-row.is-focus input'); if (f) setTimeout(function () { f.focus(); f.closest('.pc-wk-row').scrollIntoView({ block: 'nearest' }); }, 40);
       PC.byId('wkSave').onclick = function () { saveWeekCanvas(week, r, this); };
+      var chk = PC.byId('wkCheckDates'); if (chk) chk.onclick = function () { checkWeekDates(week, r, this); };
+      document.querySelectorAll('.pc-wk-push').forEach(function (b) { b.onclick = function () { weekRowPush(b); }; });
     }).catch(function (e) { PC.modal('<h2 id="pcModalTitle">Week ' + week + ' · Due dates &amp; Canvas</h2><p class="pc-error">' + esc(e.message) + '</p><div class="pc-row"><button type="button" class="pc-btn" onclick="PC.closeModal()">Close</button></div>'); });
+  }
+  /** Puts Canvas's dates into the window (nothing is saved until Save). */
+  function setDT(id, iso) { var p = isoParts(iso), d = PC.byId(id), tm = PC.byId(id + '-t'); if (d) d.value = p.date; if (tm && p.time) tm.value = p.time; }
+  function checkWeekDates(week, r, btn) {
+    btn.disabled = true; btn.textContent = 'Asking Canvas…'; PC.byId('wkMsg').textContent = '';
+    PC.rpc('checkCanvasWeekDates', { classId: cid(), week: week }).then(function (res) {
+      btn.disabled = false; btn.textContent = 'Check Canvas for Date Changes';
+      var changed = [], errs = [];
+      res.items.forEach(function (x) {
+        if (x.error) { errs.push(x.label + ': ' + x.error); return; }
+        var id = x.key.replace(/[^A-Za-z0-9_]/g, ''), diffs = [];
+        [['wkDue_', 'dueAt', 'due', DUE_TIME], ['wkOpen_', 'unlockAt', 'available from', OPEN_TIME], ['wkLock_', 'lockAt', 'lock after', DUE_TIME]].forEach(function (f) {
+          var mine = readDT(f[0] + id, f[3]), theirs = x[f[1]] || '';
+          if ((mine ? new Date(mine).getTime() : 0) !== (theirs ? new Date(theirs).getTime() : 0)) { setDT(f[0] + id, theirs); diffs.push(f[2]); var row = document.querySelector('.pc-wk-row[data-key="' + x.key + '"]'); if (row) row.classList.add('is-changed'); }
+        });
+        if (diffs.length) changed.push(x.label + ' (' + diffs.join(', ') + ')');
+      });
+      PC.byId('wkMsg').textContent = (changed.length ? 'Canvas had different dates for ' + changed.join('; ') + '. They are in the window now: Save keeps them, Cancel ignores them.' : 'The dates in Canvas match the app.') + (errs.length ? ' Couldn’t check: ' + errs.join('; ') + '.' : '');
+    }).catch(function (e) { btn.disabled = false; btn.textContent = 'Check Canvas for Date Changes'; PC.byId('wkMsg').textContent = e.message; });
+  }
+  /** ↗ Push grades now, from the week window: the same push as the tile's ↗ Push (marks still saving go first). */
+  function weekRowPush(b) {
+    var key = b.dataset.key, id = key.replace(/[^A-Za-z0-9_]/g, ''), last = PC.byId('wkLast_' + id);
+    b.disabled = true; b.textContent = 'Sending…';
+    flushAll().then(function () { return PC.rpc('pushCanvasGrades', { classId: cid(), itemKey: key }); }).then(function (res) {
+      b.disabled = false; b.textContent = '↗ Push grades now';
+      if (last) last.textContent = 'Last grade push: ' + PC.fmtDate(res.lastPushAt, true) + ' · ' + pushSummary(res);
+      if (res.dateSync && (res.dateSync.fromCanvas || []).length) T.weekDatesStale = true;
+      setMsg(key, pushSummary(res));
+      (T.dash.hub.groups || []).forEach(function (g) { g.items.forEach(function (t) { if (t.key === key) t.canvas = { linked: true, lastPushAt: res.lastPushAt, htmlUrl: res.htmlUrl }; }); });
+      refreshTilesKeepMsgs();
+    }).catch(function (e) { b.disabled = false; b.textContent = '↗ Push grades now'; if (last) last.textContent = e.message; });
   }
   function choiceToModule(v, r) { return v === '__none' ? { moduleId: '', moduleName: '' } : { moduleId: v, moduleName: moduleNameOf(r, v) }; }
   function saveWeekCanvas(week, r, btn) {
     var schedules = {}, clash = '';
     r.items.forEach(function (it) {
-      var id = it.key.replace(/[^A-Za-z0-9_]/g, ''), due = readDT('wkDue_' + id, DUE_TIME), open = readDT('wkOpen_' + id, OPEN_TIME);
+      var id = it.key.replace(/[^A-Za-z0-9_]/g, ''), due = readDT('wkDue_' + id, DUE_TIME), open = readDT('wkOpen_' + id, OPEN_TIME), lock = readDT('wkLock_' + id, DUE_TIME);
       if (due && open && open > due && !clash) clash = it.label + ' opens after it is due. Change its “Available from” date or its due date.';
-      schedules[it.key] = { dueAt: due, unlockAt: open };
+      if (lock && due && lock < due && !clash) clash = it.label + ' locks before it is due. Change its “Lock after” date or its due date.';
+      if (lock && open && lock < open && !clash) clash = it.label + ' locks before it opens. Change its “Lock after” date or its “Available from” date.';
+      schedules[it.key] = { dueAt: due, unlockAt: open, lockAt: lock };
     });
     if (clash) { PC.byId('wkMsg').textContent = clash; return; }
     var payload = { classId: cid(), week: week, schedules: schedules }, ws = PC.byId('wkModule');
@@ -286,7 +386,7 @@
     document.querySelectorAll('.pc-wk-itemmod').forEach(function (sel) { if (sel.value !== sel.dataset.orig) { payload.itemModules = payload.itemModules || {}; payload.itemModules[sel.dataset.key] = sel.value === '__week' ? null : choiceToModule(sel.value, r); } });
     btn.disabled = true; btn.textContent = 'Saving to Canvas…'; PC.byId('wkMsg').textContent = '';
     PC.rpc('syncCanvasWeek', payload).then(function (res) {
-      T.dash.settings.due = res.due; T.dash.settings.unlock = res.unlock; T.dash.settings.canvas = res.canvas;
+      T.dash.settings.due = res.due; T.dash.settings.unlock = res.unlock; T.dash.settings.lock = res.lock || {}; T.dash.settings.canvas = res.canvas;
       var bits = [];
       if (res.created.length) bits.push('Made in Canvas: ' + res.created.join(', ') + '.');
       if (res.adopted.length) bits.push('Reused (another class on this course had made them): ' + res.adopted.join(', ') + '.');
@@ -308,7 +408,7 @@
       '<div class="pc-card-actions"><button type="button" class="pc-btn small" id="pcPushAll" data-act="pushAll"' + (T.gbPushBusy ? ' disabled' : '') + (canvasLinked() ? '' : ' title="Link the class to Canvas first (Release & Resources → Canvas)"') + '>↗ Push all to Canvas</button></div></div>' +
       '<p class="pc-card-sub pc-push-status" id="pcPushStatus" aria-live="polite"' + (T.gbPushStatus ? '' : ' hidden') + '>' + esc(T.gbPushStatus) + '</p>';
     if (!gb || !gb.items.length) return '<section class="pc-card pc-dash-card" id="gradebookCard">' + head + '<p class="pc-empty">No graded assignments.</p></section>';
-    return '<section class="pc-card pc-dash-card" id="gradebookCard">' + head + '<p class="pc-card-sub"><b>3/3</b> earned/possible · <b class="pc-dot">•</b> done but not graded yet · <b>—</b> not done · <b>ex</b> excused. Click any cell to open that student’s work. <b>Unit</b> totals only the work each student has started. <b>↗ Push all to Canvas</b> sends every open assignment that is already in Canvas.</p>' +
+    return '<section class="pc-card pc-dash-card" id="gradebookCard">' + head + '<p class="pc-card-sub"><b>3/3</b> earned/possible · <b class="pc-dot">•</b> done but not graded yet · <b>—</b> not done · <b>ex</b> excused. Type a score straight into a box: Enter saves and moves down, Esc puts the old score back, an empty box clears it (comments are kept). <b>↗</b> or any other cell opens that student’s work. <b>Unit</b> totals only the work each student has started. <b>↗ Push all to Canvas</b> sends every open assignment that is already in Canvas.</p>' +
       '<div class="pc-gb-scroll" id="pcGbScroll">' + gradebookTable(gb) + '</div></section>';
   }
   function gradebookTable(gb) {
@@ -318,6 +418,7 @@
     h += gb.students.map(function (s) {
       return '<tr><th class="pc-gb-name" scope="row">' + esc(s.name) + (s.demo ? ' <small class="pc-demo-tag">demo</small>' : '') + '</th>' + gb.items.map(function (it) {
         var c = s.cells[it.key] || { t: 'none' }, txt;
+        if (c.entry) return gbEntryCellHtml(s, it, c);
         if (c.t === 'ex') txt = '<span class="pc-gb-ex">ex</span>';
         else if (c.t === 'complete') txt = '✓' + (c.redo ? '<b class="pc-dot">•</b>' : '');
         else if (c.t === 'incomplete') txt = '✗' + (c.redo ? '<b class="pc-dot">•</b>' : '');
@@ -329,6 +430,60 @@
     }).join('') + '</tbody></table>';
     return h;
   }
+  // ---------- gradebook entry (2026-11-10b, the 2026-10-29 cross-app rule: "put a mark straight into the gradebook") ----------
+  // A cell that is ONE mark is a score box (0–max, halves). Enter saves and moves down to the next student in that column;
+  // Tab or clicking away saves; Esc puts the old score back; an empty box clears the score. The comment is never touched
+  // (saveGrade only changes what it is sent). ↗ opens the work. Nothing repaints while a box has focus.
+  var GB = { pending: 0 };
+  function gbEntryCellHtml(s, it, c) {
+    var has = c.t === 'score', val = has ? String(c.e) : '', dot = c.redo || c.t === 'unmarked' ? '<b class="pc-dot" title="' + (c.redo ? 'Resubmitted: changed since you scored it' : 'Turned in, not graded yet') + '">•</b>' : '';
+    return '<td class="pc-gb-entry-td"><span class="pc-gb-entry' + (has ? '' : ' is-empty') + '"><input type="text" inputmode="decimal" autocomplete="off" class="pc-gb-input" value="' + esc(val) + '" data-orig="' + esc(val) + '" data-key="' + esc(it.key) + '" data-email="' + esc(s.email) + '" data-max="' + esc(it.max) + '" data-fp="' + esc(c.fp || '') + '" aria-label="' + esc(s.name + ', ' + it.label + ', score out of ' + it.max) + '">' +
+      '<span class="pc-gb-of" aria-hidden="true">/' + esc(it.max) + '</span>' + dot + '<button type="button" class="pc-gb-open" data-act="openMarking" data-key="' + esc(it.key) + '" data-email="' + esc(s.email) + '" title="Open the work" aria-label="Open ' + esc(s.name + '’s ' + it.label) + '">↗</button></span></td>';
+  }
+  function gbSaveEntry(input) {
+    var raw = String(input.value || '').trim(), wrap = input.closest('.pc-gb-entry');
+    if (raw === String(input.dataset.orig || '')) { wrap.classList.remove('is-bad'); return; }
+    var max = Number(input.dataset.max) || 7, score = raw === '' ? null : Number(raw.replace(',', '.'));
+    if (score !== null && (!isFinite(score) || score < 0 || score > max)) { wrap.classList.add('is-bad'); input.title = 'Use a number from 0 to ' + max + ' (halves allowed).'; PC.toast('Scores go from 0 to ' + max + ' (halves allowed).', 'error'); return; }
+    if (score !== null) score = Math.round(score * 2) / 2;
+    wrap.classList.remove('is-bad'); input.title = '';
+    var key = input.dataset.key, email = input.dataset.email, before = input.dataset.orig;
+    input.value = score === null ? '' : String(score); input.dataset.orig = input.value;
+    wrap.classList.toggle('is-empty', score === null); wrap.classList.add('is-saving');
+    GB.pending++;
+    PC.rpc('saveGrade', { classId: cid(), itemKey: key, email: email, score: score, markedFp: input.dataset.fp || '' }, { retry: true }).then(function (r) {
+      GB.pending--; wrap.classList.remove('is-saving'); wrap.classList.add('is-saved'); setTimeout(function () { wrap.classList.remove('is-saved'); }, 1200);
+      var dot = wrap.querySelector('.pc-dot'); if (dot) dot.remove();
+      var st = ((T.dash.gradebook || {}).students || []).filter(function (x) { return x.email === email; })[0];
+      if (st && st.cells[key]) { var g = (r && r.grade) || {}; st.cells[key] = Object.assign({}, st.cells[key], g.score === null || g.score === undefined ? { t: 'none' } : { t: 'score', e: g.score, p: max }, { redo: false }); }
+      gbSettled();
+    }).catch(function (e) {
+      GB.pending--; wrap.classList.remove('is-saving'); wrap.classList.add('is-bad'); input.dataset.orig = before;
+      PC.toast('That score didn’t save: ' + e.message + ' Type it again or press Esc.', 'error'); gbSettled();
+    });
+  }
+  function gbMoveDown(input) {
+    var td = input.closest('td'), tr = td && td.parentElement; if (!tr) return;
+    var idx = Array.prototype.indexOf.call(tr.children, td), next = tr.nextElementSibling;
+    while (next) { var box = next.children[idx] && next.children[idx].querySelector('.pc-gb-input'); if (box) { box.focus(); box.select(); return; } next = next.nextElementSibling; }
+    input.blur();
+  }
+  function gbWait() { return new Promise(function (res) { var t0 = Date.now(); (function w() { if (!GB.pending || Date.now() - t0 > 30000) res(); else setTimeout(w, 150); })(); }); }
+  function flushAll() { return Promise.all([PC.flushMarks ? PC.flushMarks() : Promise.resolve(), gbWait()]); }
+  // Counts and totals catch up once the teacher has left the gradebook (no repaint under a box being typed in).
+  function gbSettled() { if (GB.pending) return; setTimeout(function () { var c = PC.byId('gradebookCard'); if (!GB.pending && c && !c.contains(document.activeElement)) { refreshGradebook(); refreshHub(true); } }, 50); }
+  document.addEventListener('keydown', function (e) {
+    var t = e.target; if (!t || !t.classList || !t.classList.contains('pc-gb-input')) return;
+    if (e.key === 'Enter') { e.preventDefault(); gbSaveEntry(t); gbMoveDown(t); }
+    else if (e.key === 'Escape') { e.preventDefault(); t.value = t.dataset.orig || ''; t.closest('.pc-gb-entry').classList.remove('is-bad'); t.blur(); }
+  });
+  document.addEventListener('focusout', function (e) {
+    var t = e.target; if (!t || !t.classList || !t.classList.contains('pc-gb-input')) return;
+    gbSaveEntry(t);
+    setTimeout(gbSettled, 0);
+  });
+  PC.gbWait = gbWait;
+
   function refreshGradebook() {
     PC.rpc('getGradebook', { classId: cid() }).then(function (gb) { T.dash.gradebook = gb; var c = PC.byId('gradebookCard'); if (c && !c.contains(document.activeElement)) c.outerHTML = gradebookCard(); }).catch(function () {});
   }
@@ -336,9 +491,10 @@
     if (!canvasLinked()) { PC.toast('Link this class to Canvas first (Release & Resources → Canvas).'); return; }
     T.gbPushBusy = true; el.disabled = true; setPush('Sending every open assignment that’s in Canvas…');
     // Pending teacher marks go first.
-    (PC.flushMarks ? PC.flushMarks() : Promise.resolve()).then(function () { return PC.rpc('pushCanvasGradebook', { classId: cid() }); }).then(function (r) {
+    flushAll().then(function () { return PC.rpc('pushCanvasGradebook', { classId: cid() }); }).then(function (r) {
       T.gbPushBusy = false;
       var bits = [];
+      if (dateSyncText(r.dateSync)) bits.push(dateSyncText(r.dateSync));
       if (r.message) bits.push(r.message);
       if (r.items && r.items.length) bits.push('Sent ' + PC.plural(r.sent, 'score') + (r.comments ? ' and ' + PC.plural(r.comments, 'comment') : '') + ' across ' + PC.plural(r.items.length, 'assignment') + '.' + (r.excused ? ' ' + PC.plural(r.excused, 'student') + ' excused.' : ''));
       if (r.notInCanvas && r.notInCanvas.length) bits.push('Not in Canvas yet (use ↗ Push on its tile once): ' + r.notInCanvas.join(', ') + '.');
@@ -350,7 +506,7 @@
       if (r.notReached && r.notReached.length) bits.push('Ran out of time before: ' + r.notReached.join(', ') + '. Press Push all again.');
       (r.warnings || []).forEach(function (w) { bits.push(w); });
       setPush(bits.join(' ')); var b = PC.byId('pcPushAll'); if (b) b.disabled = false;
-      refreshHub(true);
+      refreshHub(true); afterDateSync(r.dateSync);
     }).catch(function (e) { T.gbPushBusy = false; setPush(e.message); var b = PC.byId('pcPushAll'); if (b) b.disabled = false; });
   };
   function setPush(m) { T.gbPushStatus = m; var el = PC.byId('pcPushStatus'); if (el) { el.textContent = m; el.hidden = !m; } }
@@ -442,6 +598,34 @@
   };
 
   // ---------------------------------------------------------------- Release (every activity, lessons too)
+  // ---- Closed to new work (2026-11-12): the class stops taking submissions; students can still read everything.
+  function closedOf() { var c = (T.dash.settings || {}).closed; return c && c.at ? c : null; }
+  function closedStrip() {
+    var c = closedOf(); if (!c) return '<div id="pcClosedStrip" hidden></div>';
+    return '<div id="pcClosedStrip" class="pc-closed-strip" role="status"><span><b>Closed to new work</b> since ' + esc(PC.fmtDate(c.at)) + '. Students can open and read their work and your feedback, but can’t change, post or turn in anything.</span>' +
+      '<button type="button" class="pc-btn small" data-act="setClosed" data-on="false">Open again for new work</button></div>';
+  }
+  function closedPanel() {
+    var c = closedOf();
+    return '<section class="pc-sub pc-closed-panel' + (c ? ' is-closed' : '') + '" id="pcClosedPanel"><div><h3>' + (c ? 'Closed to new work' : 'Taking new work') + '</h3><p class="pc-small pc-muted">' +
+      (c ? 'Since ' + esc(PC.fmtDate(c.at)) + '. Students can open and read their work and your feedback, but can’t change, post or turn in anything. Nothing is deleted. Open it again and everything works as before.'
+         : 'Students can write, post and turn in work. When the unit is over, close it: students can still read everything, nothing is deleted, and you can open it again any time.') +
+      '</p></div><button type="button" class="pc-btn small' + (c ? ' primary' : '') + '" data-act="setClosed" data-on="' + (!c) + '">' + (c ? 'Open again for new work' : 'Stop taking new work…') + '</button></section>';
+  }
+  function repaintClosed() {
+    var s = PC.byId('pcClosedStrip'); if (s) s.outerHTML = closedStrip();
+    var p = PC.byId('pcClosedPanel'); if (p) p.outerHTML = closedPanel();
+  }
+  A.setClosed = function (el) {
+    var on = el.dataset.on === 'true';
+    if (on && !confirm('Stop taking new work in this class? Students will still be able to open and read their work and your feedback, but they won’t be able to change, post or turn in anything. Nothing is deleted, and you can open it again any time.')) return;
+    el.disabled = true;
+    PC.rpc('setClassClosed', { classId: cid(), closed: on }, { retry: true }).then(function (res) {
+      T.dash.settings.closed = res.closed || undefined; if (!res.closed) delete T.dash.settings.closed;
+      repaintClosed();
+      PC.toast(on ? 'Closed to new work. Students can still read everything.' : 'Open again: students can write and turn in work.');
+    }).catch(function (err) { el.disabled = false; PC.toast(err.message, 'error'); });
+  };
   function releaseCard() {
     var rel = (T.dash.settings || {}).release || {}, units = (T.dash.study || {}).units || [];
     return '<section class="pc-sub" id="pcReleaseCard"><h3>Open to students</h3><p class="pc-small pc-muted">A week appears for students once anything in it is open. Turning something off only hides it: nothing students wrote is ever deleted, and grades are kept.</p>' +
@@ -563,6 +747,39 @@
     PC.byId('adForm').onsubmit = function (e) { e.preventDefault(); PC.rpc('adminSetAccess', { email: PC.byId('adEmail').value, name: PC.byId('adName').value, role: PC.byId('adRole').value, status: 'active' }).then(function (x) { drawAdmin(app, x); PC.toast('Saved.'); }).catch(function (err) { PC.byId('adMsg').textContent = err.message; }); };
   }
   A.adToggle = function (el) { PC.rpc('adminSetAccess', { email: el.dataset.email, name: el.dataset.name, role: el.dataset.role, status: el.dataset.status }).then(function (x) { drawAdmin(PC.byId('app'), x); }).catch(function (e) { PC.toast(e.message, 'error'); }); };
+
+  // ---------- "↑ Dashboard" (2026-11-10b, the 2026-10-29 cross-app rule) ----------
+  // A fixed button bottom-right on teacher screens once scrolled down: "↑ Top" on the dashboard, "↑ Dashboard" on a
+  // marking screen (marks still saving go first). Hidden in Focused grading.
+  var floatBtn = null;
+  function floatDashUpdate() {
+    var v = PC.state.view, on = (v === 'dashboard' || v === 'marking') && window.scrollY > 600;
+    var focus = PC.byId('pcFocus'); if (focus && !focus.hidden) on = false;
+    if (!floatBtn) {
+      if (!on) return;
+      floatBtn = document.createElement('button'); floatBtn.type = 'button'; floatBtn.className = 'pc-float-dash'; floatBtn.id = 'pcFloatDash';
+      floatBtn.onclick = function () {
+        if (PC.state.view === 'dashboard') { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+        if (A.markBack) A.markBack(); else PC.go('dashboard');
+      };
+      document.body.appendChild(floatBtn);
+    }
+    floatBtn.textContent = v === 'dashboard' ? '↑ Top' : '↑ Dashboard';
+    floatBtn.hidden = !on;
+    // 2026-11-12a: the "Find a student" box no longer follows you down the page (it covered the work being marked).
+    // On a marking screen this second button takes you back up to it.
+    if (!floatFind) {
+      floatFind = document.createElement('button'); floatFind.type = 'button'; floatFind.className = 'pc-float-dash pc-float-find'; floatFind.id = 'pcFloatFind';
+      floatFind.textContent = '⌕ Find'; floatFind.setAttribute('aria-label', 'Find a student'); floatFind.title = 'Find a student (or press /)';
+      floatFind.onclick = function () { var box = PC.byId('mSearch'); if (!box) return; box.scrollIntoView({ block: 'center' }); box.focus(); box.select(); };
+      document.body.appendChild(floatFind);
+    }
+    floatFind.hidden = !(on && v === 'marking' && PC.byId('mSearch'));
+  }
+  var floatFind = null;
+  window.addEventListener('scroll', floatDashUpdate, { passive: true });
+  document.addEventListener('click', function () { setTimeout(floatDashUpdate, 50); });
+  setInterval(floatDashUpdate, 1500);
 
   PC.teacher = { hubTilesHtml: hubTilesHtml, refreshHub: refreshHub, refreshGradebook: refreshGradebook, pushSummary: pushSummary };
   window.__MB.Teacher = 'ok';

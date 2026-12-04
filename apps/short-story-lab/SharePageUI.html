@@ -1,0 +1,143 @@
+<!-- ============================================================================
+  SharePageUI (2026-11-25e): the teacher's "Share page" button and window for apps NOT on the Studio engine
+  (Short Story Lab, Design Thinking). The same file in both; the server side is SharePage.js + ShareItems.js.
+  Added after the page by doGet, so the page files are untouched. It puts a "🔗 Share page" button beside the
+  class controls whenever they are drawn (Short Story Lab: the class pills row; Design Thinking: above the class
+  cards), and when it does, it quietly brings a page more than 10 minutes old up to date.
+  Never write a slash followed by a star in this file (Design Thinking's pages lose code after one).
+============================================================================ -->
+<style>
+.shp-btn{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font:inherit;font-weight:700;font-size:14px;border-radius:10px;padding:7px 12px;border:1.5px solid #2f4a6b;background:#fff;color:#22364f}
+.shp-btn:hover{background:#eef3f8}
+.shp-bar{display:flex;justify-content:flex-end;margin:0 0 10px}
+.shp-back{position:fixed;inset:0;background:rgba(20,26,36,.55);z-index:99999;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:4vh 12px}
+.shp-box{background:#fff;color:#1d2433;border-radius:16px;max-width:760px;width:100%;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.3);font:15px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif}
+.shp-box h2{margin:0 0 8px;font-size:22px}
+.shp-muted{color:#4d5868}.shp-small{font-size:13.5px}
+.shp-box label.shp-f{display:block;margin:10px 0}.shp-box label.shp-f span{display:block;font-weight:700;font-size:13.5px;margin-bottom:4px}
+.shp-in{width:100%;box-sizing:border-box;border:1.5px solid #c6cfdb;border-radius:9px;padding:8px 10px;font:inherit;color:#1d2433;background:#fff}
+.shp-sw{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+.shp-box input[type=checkbox]{width:18px;height:18px;accent-color:#2f4a6b;flex:none}
+.shp-cls{border:1px solid #d6dde6;border-radius:12px;padding:10px 14px;margin:10px 0;display:flex;flex-direction:column;gap:6px}
+.shp-cls legend{font-weight:700;font-size:13.5px;padding:0 4px}
+.shp-cls label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+details.shp-pick{border:1px solid #d6dde6;border-radius:12px;padding:8px 14px;margin:8px 0}
+details.shp-pick summary{cursor:pointer;font-weight:700;font-size:14px}
+.shp-items{list-style:none;margin:8px 0 2px;padding:0;display:grid;gap:4px;max-height:260px;overflow:auto}
+.shp-items label{display:flex;align-items:flex-start;gap:8px}.shp-items .is-off{opacity:.6;text-decoration:line-through}
+.shp-link{background:#e9f5ee;border-radius:12px;padding:6px 14px 12px;margin:10px 0}
+.shp-setup{background:#fdf3e1;border-radius:12px;padding:10px 14px;margin:10px 0}.shp-setup ol{margin:6px 0 8px 1.2em;padding:0}
+.shp-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.shp-grow{flex:1}
+.shp-b{cursor:pointer;font:inherit;font-weight:700;font-size:14px;border-radius:9px;padding:7px 14px;border:1.5px solid #2f4a6b;background:#fff;color:#22364f;text-decoration:none;display:inline-block}
+.shp-b.primary{background:#2f4a6b;color:#fff}.shp-b:disabled{opacity:.55;cursor:default}
+.shp-msg{min-height:1.3em;font-weight:600;color:#22364f;margin:8px 0}
+.shp-err{color:#a1261b}
+</style>
+<script>
+(function () {
+  if (window.__shpLoaded) return; window.__shpLoaded = true;
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function plural(n, w, ws) { return n + ' ' + (n === 1 ? w : (ws || w + 's')); }
+  function byId(id) { return document.getElementById(id); }
+  function rpc(fn, payload) {
+    return new Promise(function (ok, fail) {
+      google.script.run.withSuccessHandler(function (r) { if (r && r.ok === false) fail(new Error(r.error || 'That didn’t work.')); else ok(r); })
+        .withFailureHandler(function (e) { fail(new Error((e && e.message) || String(e || 'That didn’t work.'))); })[fn](payload);
+    });
+  }
+  function when(iso) {
+    if (!iso) return 'not yet';
+    var d = new Date(iso), mins = Math.round((Date.now() - d.getTime()) / 60000);
+    if (mins < 1) return 'just now'; if (mins < 60) return mins + ' min ago';
+    return d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+  function currentClassId() {
+    var a = document.querySelector('.class-pill.active[data-classid]'); if (a) return a.getAttribute('data-classid');
+    var r = document.querySelector('[data-roster-code], .roster-panel [data-code]'); return r ? r.getAttribute('data-roster-code') || r.getAttribute('data-code') : '';
+  }
+  function close() { var m = byId('shpModal'); if (m) m.remove(); document.removeEventListener('keydown', onKey); }
+  function onKey(e) { if (e.key === 'Escape') close(); }
+  function modal(html) {
+    var m = byId('shpModal');
+    if (!m) { m = document.createElement('div'); m.id = 'shpModal'; m.className = 'shp-back'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-labelledby', 'shpTitle'); document.body.appendChild(m); document.addEventListener('keydown', onKey);
+      m.addEventListener('click', function (e) { if (e.target === m) close(); }); }
+    m.innerHTML = '<div class="shp-box">' + html + '</div>';
+    var f = m.querySelector('input,button'); if (f) setTimeout(function () { f.focus(); }, 30);
+  }
+  function open() {
+    modal('<h2 id="shpTitle">Share page</h2><p class="shp-muted">Loading…</p>');
+    rpc('getShowcaseSettings', {}).then(draw).catch(function (e) { modal('<h2 id="shpTitle">Share page</h2><p class="shp-err">' + esc(e.message) + '</p><div class="shp-row"><button type="button" class="shp-b" id="shpClose">Close</button></div>'); byId('shpClose').onclick = close; });
+  }
+  function draw(r, msg) {
+    var cur = currentClassId(), anyPicked = r.classes.some(function (c) { return c.picked; }), app = r.app, picked = r.classes.filter(function (c) { return c.picked && c.items; });
+    modal('<h2 id="shpTitle">Share page: ' + esc(app.nouns) + '</h2>' +
+      '<p class="shp-muted">A read-only page of your students’ finished ' + esc(app.nouns) + ' to send to parents, colleagues or anyone else. <b>Anyone with the link can open it, without signing in.</b> Students show as first name and last initial (“Ava L.”). No grades, drafts, comments or email addresses.</p>' +
+      (r.pageUrl ? '' : '<div class="shp-setup"><b>One-time setup: the Share Page</b><ol><li>The Share Page is a small separate web app (AppScripts/share-page) that anyone can open. Deploy it once (its READ_ME says how).</li><li>Paste its web app address here. Every app’s share page uses the same address.</li></ol>' +
+        '<label class="shp-f"><span>Share Page address (ends in /exec)</span><input class="shp-in" id="shpPageUrl" placeholder="https:/' + '/script.google.com/macros/s/…/exec"></label></div>') +
+      '<label class="shp-sw"><input type="checkbox" id="shpOn"' + (r.on ? ' checked' : '') + '> <b>Share the page</b> <span class="shp-muted shp-small">(switch it off and the link shows “not shared right now” until you switch it on again)</span></label>' +
+      '<label class="shp-f"><span>Page title</span><input class="shp-in" id="shpTitleIn" maxlength="80" value="' + esc(r.title) + '"></label>' +
+      '<fieldset class="shp-cls"><legend>Classes on the page</legend>' + (r.classes.length ? r.classes.map(function (c) {
+        var on = c.picked || (!anyPicked && c.classId === cur);
+        return '<label><input type="checkbox" class="shpClass" value="' + esc(c.classId) + '"' + (on ? ' checked' : '') + '> ' + esc(c.label) + ' <span class="shp-muted shp-small">· ' + plural(c.count, app.noun, app.nouns) + ' finished so far</span></label>';
+      }).join('') : '<span class="shp-muted">No classes yet.</span>') + '</fieldset>' +
+      picked.map(function (c) {
+        var off = c.items.filter(function (it) { return it.hidden; }).length;
+        return '<details class="shp-pick"' + (off ? ' open' : '') + '><summary>' + esc(c.label) + ': choose what’s on the page <span class="shp-muted shp-small">(' + (c.items.length - off) + ' of ' + c.items.length + ' showing)</span></summary>' +
+          (c.items.length ? '<ul class="shp-items">' + c.items.map(function (it) {
+            return '<li><label><input type="checkbox" class="shpItem" value="' + esc(it.id) + '"' + (it.hidden ? '' : ' checked') + '> <span' + (it.hidden ? ' class="is-off"' : '') + '><b>' + esc(it.title) + '</b>' + (it.by ? ' <span class="shp-muted shp-small">· ' + esc(it.by) + '</span>' : '') + '</span></label></li>';
+          }).join('') + '</ul><p class="shp-small shp-muted">Untick anything that shouldn’t be shared (for example, a student without a media release).</p>'
+            : '<p class="shp-small shp-muted">Nothing finished yet. ' + esc(app.nouns.charAt(0).toUpperCase() + app.nouns.slice(1)) + ' appear here as students finish them.</p>') + '</details>';
+      }).join('') +
+      (r.url ? '<div class="shp-link"><label class="shp-f"><span>Link to send</span><input class="shp-in" id="shpUrl" readonly value="' + esc(r.url) + '"></label>' +
+        '<div class="shp-row"><button type="button" class="shp-b" id="shpCopy">Copy link</button><a class="shp-b" href="' + esc(r.url) + '" target="_blank" rel="noopener">Open the page ↗</a><button type="button" class="shp-b" id="shpNew" title="The old link stops working">Make a new link</button></div>' +
+        (r.on ? '<div class="shp-row shp-small" style="margin-top:8px"><span class="shp-muted" id="shpWhen">Last updated ' + esc(when(r.builtAt)) + '.</span><button type="button" class="shp-b" id="shpNow">↻ Update now</button></div>' : '') + '</div>'
+        : '<p class="shp-small shp-muted">' + (r.token && !r.pageUrl ? 'Paste the Share Page address above and press Save to get the link.' : 'Switch sharing on and press Save to get the link.') + '</p>') +
+      '<p class="shp-small shp-muted">' + (app.note ? esc(app.note) + ' ' : '') + 'The page brings itself up to date when you open your classes (at most every 10 minutes), or press Update now.</p>' +
+      '<p class="shp-msg" id="shpMsg" role="status">' + esc(msg || '') + '</p>' +
+      '<div class="shp-row"><span class="shp-grow"></span><button type="button" class="shp-b" id="shpClose">Close</button><button type="button" class="shp-b primary" id="shpSave">Save</button></div>');
+    byId('shpClose').onclick = close;
+    function say(t) { var m = byId('shpMsg'); if (m) m.textContent = t; }
+    function payload(extra) {
+      var pu = byId('shpPageUrl');
+      return Object.assign({ on: byId('shpOn').checked, title: byId('shpTitleIn').value, pageUrl: pu ? pu.value : undefined,
+        hidden: Array.prototype.slice.call(document.querySelectorAll('.shpItem')).filter(function (x) { return !x.checked; }).map(function (x) { return x.value; }),
+        classIds: Array.prototype.slice.call(document.querySelectorAll('.shpClass:checked')).map(function (x) { return x.value; }) }, extra || {});
+    }
+    function save(btn, extra, done) {
+      btn.disabled = true; say('Saving and updating the page…');
+      rpc('saveShowcaseSettings', payload(extra)).then(function (r2) { draw(r2, done(r2)); }).catch(function (e) { btn.disabled = false; say(e.message); });
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('.shpItem'), function (x) {
+      x.onchange = function () { var s = x.parentNode.querySelector('span'); if (s) s.classList.toggle('is-off', !x.checked); say('Press Save to update the page.'); };
+    });
+    byId('shpSave').onclick = function () { save(this, null, function (r2) { return r2.on ? (r2.url ? 'Saved and updated. Copy the link and send it.' : 'Saved. Paste the Share Page address to get the link.') : 'Saved. The page isn’t shared: its link shows “not shared right now”.'; }); };
+    var cp = byId('shpCopy'); if (cp) cp.onclick = function () {
+      var u = byId('shpUrl'); u.select();
+      try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(u.value).then(function () { say('Link copied.'); }, function () { document.execCommand('copy'); say('Link copied.'); }); else { document.execCommand('copy'); say('Link copied.'); } } catch (e) { say('Select the link and copy it (Ctrl/Cmd + C).'); }
+    };
+    var nw = byId('shpNew'); if (nw) nw.onclick = function () { if (!confirm('Make a new link? The old link stops working straight away.')) return; save(this, { newLink: true }, function () { return 'New link made. The old one no longer works.'; }); };
+    var now = byId('shpNow'); if (now) now.onclick = function () {
+      var b = this; b.disabled = true; say('Updating the page…');
+      rpc('refreshSharePage', { force: true }).then(function (x) { b.disabled = false; var w = byId('shpWhen'); if (w) w.textContent = 'Last updated ' + when(x.builtAt) + '.'; say('The page is up to date.'); })
+        .catch(function (e) { b.disabled = false; say(e.message); });
+    };
+  }
+  // ---------- the button beside the class controls ----------
+  var lastTry = 0;
+  function btnHtml() { return '<button type="button" class="shp-btn" data-shp="open" title="A page of your students’ finished work to send to parents and others">🔗 Share page</button>'; }
+  function place() {
+    var row = document.querySelector('.class-switch-row');                       // Short Story Lab
+    if (row && !row.querySelector('[data-shp]')) row.insertAdjacentHTML('beforeend', btnHtml());
+    var list = byId('classes-list');                                              // Design Thinking
+    if (list && !document.querySelector('.shp-bar')) list.insertAdjacentHTML('beforebegin', '<div class="shp-bar">' + btnHtml() + '</div>');
+    if (document.querySelector('[data-shp]') && Date.now() - lastTry > 10 * 60 * 1000) {
+      lastTry = Date.now();
+      setTimeout(function () { rpc('refreshSharePage', {}).catch(function () {}); }, 4000);
+    }
+  }
+  document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-shp="open"]'); if (b) { e.preventDefault(); e.stopPropagation(); open(); } }, true);
+  var pending = false;
+  new MutationObserver(function () { if (pending) return; pending = true; setTimeout(function () { pending = false; place(); }, 60); }).observe(document.documentElement, { childList: true, subtree: true });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', place); else place();
+})();
+</script>

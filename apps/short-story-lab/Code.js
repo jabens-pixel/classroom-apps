@@ -5,7 +5,7 @@ const SHORTSTORY_DB_PROP = 'SHORTSTORY_DB_ID';
 // version returned by getBootstrap()/getAppVersion(). Bump this one value for
 // each classroom release; stale tabs safely reload with a cache-busting URL
 // and then show the one-time "App updated" confirmation.
-const SHORTSTORY_APP_VERSION = '2026.10.31.53';
+const SHORTSTORY_APP_VERSION = '2026.11.25.60';
 // Bumped on every build that ships. A student's browser remembers the value
 // it booted with and the server returns the current one on every save, so a
 // tab left open across a redeploy can notice and offer to reload -- it is
@@ -73,13 +73,13 @@ const STORY_META = {
   sound_of_thunder: {correctIdx:1},
   wild_dog: {correctIdx:1},
   veldt: {correctIdx:1},
-  eraser_tattoo: {correctIdx:1},
+  music_room: {correctIdx:1},
   marigolds: {correctIdx:1},
   showdown: {correctIdx:1},
   sniper: {correctIdx:1},
   misery: {correctIdx:1}
 };
-const STORY_ORDER = ['interlopers','monkeys_paw','tell_tale_heart','wild_dog','sniper','misery','twobr02b','sound_of_thunder','veldt','eraser_tattoo','marigolds','showdown'];
+const STORY_ORDER = ['interlopers','monkeys_paw','tell_tale_heart','wild_dog','sniper','misery','twobr02b','sound_of_thunder','veldt','music_room','marigolds','showdown'];
 const STORY_LABELS = {
   interlopers:'The Interlopers',
   monkeys_paw:"The Monkey's Paw",
@@ -88,7 +88,7 @@ const STORY_LABELS = {
   sound_of_thunder:'A Sound of Thunder',
   wild_dog:'The Wild Dog of Caucomgomoc',
   veldt:'The Veldt',
-  eraser_tattoo:'Eraser Tattoo',
+  music_room:'The Music Room',
   marigolds:'Marigolds',
   showdown:'Showdown',
   sniper:'The Sniper',
@@ -214,7 +214,7 @@ const STORY_ACTIVITY_SPECS = {
   sound_of_thunder:{label:'Butterfly Effect Chain',title:'Butterfly Effect Chain'},
   wild_dog:{label:'Rumor vs. Reality Chart',title:'Rumor vs. Reality Chart'},
   veldt:{label:'Nursery Warning Signs Tracker',title:'Nursery Warning Signs Tracker'},
-  eraser_tattoo:{label:'Subtext Decoder',title:'Subtext Decoder'},
+  music_room:{label:'Warm Room, Dark Room Chart',title:'Warm Room, Dark Room Chart'},
   marigolds:{label:'Marigolds as Symbol Tracker',title:'Marigolds as Symbol Tracker'},
   showdown:{label:'Time Loop Tracker',title:'Time Loop Tracker'},
   sniper:{label:'Foreshadowing Clue Chart',title:'Foreshadowing Clue Chart'},
@@ -297,7 +297,10 @@ function canvasAssignmentDescription_() {
 function doGet() {
   const template = HtmlService.createTemplateFromFile('Index');
   template.appVersion = SHORTSTORY_APP_VERSION;
-  return template.evaluate()
+  const out = template.evaluate();
+  // 2026-11-25e: the teacher's Share page button and window (SharePageUI.html), added after the page so Index.html is untouched.
+  try { out.append(HtmlService.createHtmlOutputFromFile('SharePageUI').getContent()); } catch (e) {}
+  return out
     .setTitle('The Short Story')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
@@ -339,7 +342,7 @@ function getBootstrap() {
   const role = user && user.status === 'active' ? user.role : 'student';
   const result = {ok:true, appVersion:SHORTSTORY_APP_VERSION, email, name:(user && user.name) || displayNameFromEmail_(email), role, accessStatus:user ? user.status : 'student', classes:[]};
   if (role === 'admin' || role === 'teacher') {
-    result.classes = getTeacherClasses_(email, role === 'admin');
+    result.classes = getTeacherClasses_(email, role === 'admin'); result.deletedClasses = deletedClasses_(email, role === 'admin');
     result.access = role === 'admin' ? adminListAccess_() : null;
   } else {
     result.classes = getStudentClasses_(email);
@@ -651,6 +654,7 @@ function saveStudentState(payload) {
   payload = payload || {};
   const classId = String(payload.classId || '');
   if (!isEnrolled_(classId, email)) throw new Error('You are not enrolled in this class.');
+  assertClassOpen_(classId); // Closed to new work (Closing.js, 2026-11-12)
   const state = payload.state || {};
   const name = enrolledName_(classId, email) || displayNameFromEmail_(email);
   return withStudentLease_(classId, email, function() {
@@ -746,6 +750,7 @@ function saveClassSettings(payload) {
   if (rowIndex < 1) throw new Error('Class not found.');
   const existing = parseJson_(klass.settingsJson, {});
   const settings = Object.assign(defaultClassSettings_(), existing, payload.settings || {});
+  if (existing.closed) settings.closed = existing.closed; else delete settings.closed; // only setClassClosed changes it (Closing.js)
   sh.getRange(rowIndex+1, headers.indexOf('settingsJson')+1).setValue(JSON.stringify(settings));
   sh.getRange(rowIndex+1, headers.indexOf('updatedAt')+1).setValue(new Date().toISOString());
   return {ok:true, settings};
@@ -790,6 +795,33 @@ function archiveClass(payload) {
   sh.getRange(rowIndex+1, headers.indexOf('active')+1).setValue(false);
   sh.getRange(rowIndex+1, headers.indexOf('updatedAt')+1).setValue(new Date().toISOString());
   return {ok:true};
+}
+// 2026-11-25: Delete class (archiveClass) only hides a class; these list the deleted ones and bring one back with
+// all its students, work and grades.
+function deletedClasses_(email, all) {
+  return sheetObjects_('CLASSES').filter(r => r.classId && !truthy_(r.active) && (all || norm_(r.teacherEmail)===norm_(email))).map(function(r){
+    const o = publicClass_(r); const u = r.updatedAt; o.deletedAt = u instanceof Date ? u.toISOString() : String(u || ''); delete o.settingsJson; return o;
+  });
+}
+function getDeletedClasses() {
+  const me = requireTeacher_();
+  return {ok:true, deleted: deletedClasses_(me.email, me.role === 'admin')};
+}
+function restoreClass(payload) {
+  const me = requireTeacher_();
+  payload = payload || {};
+  const classId = String(payload.classId || '');
+  const klass = getClass_(classId);
+  if (!klass) throw new Error('Class not found.');
+  if (me.role !== 'admin' && norm_(klass.teacherEmail) !== norm_(me.email)) throw new Error('You do not manage this class.');
+  const sh = db_().getSheetByName('CLASSES');
+  const values = sh.getDataRange().getValues();
+  const headers = values[0];
+  const rowIndex = values.findIndex((r,i) => i>0 && r[headers.indexOf('classId')] === classId);
+  if (rowIndex < 1) throw new Error('Class not found.');
+  sh.getRange(rowIndex+1, headers.indexOf('active')+1).setValue(true);
+  sh.getRange(rowIndex+1, headers.indexOf('updatedAt')+1).setValue(new Date().toISOString());
+  return {ok:true, classId:classId, classes:getTeacherClasses_(me.email, me.role === 'admin'), deleted:deletedClasses_(me.email, me.role === 'admin')};
 }
 
 function getClassDashboard(payload) {
@@ -3388,6 +3420,7 @@ function postThesisDiscussion(payload) {
   const topic = String(payload.topic || 'thesis');
   const parentId = String(payload.parentId || '');
   if (!isEnrolled_(classId, email)) throw new Error('You are not enrolled in this class.');
+  assertClassOpen_(classId); // Closed to new work (Closing.js, 2026-11-12)
   if (!text) throw new Error('Write something before posting.');
   const enroll = sheetObjects_('ENROLL').find(r => r.classId === classId && norm_(r.studentEmail) === norm_(email));
   appendRow_('DISCUSS', [Utilities.getUuid(), classId, email, enroll ? enroll.studentName : displayNameFromEmail_(email), text, new Date().toISOString(), topic, parentId]);
@@ -3588,6 +3621,7 @@ function setDraftNoteDone(payload) {
   if (!email) throw new Error('Not signed in.');
   const classId = String(payload.classId || '');
   if (!isEnrolled_(classId, email)) throw new Error('You are not enrolled in this class.');
+  assertClassOpen_(classId); // Closed to new work (Closing.js, 2026-11-12)
   const sh = db_().getSheetByName('NOTES');
   if (!sh) throw new Error('That note was not found.');
   const lock = LockService.getScriptLock(); lock.waitLock(10000);
@@ -4148,11 +4182,11 @@ function getTeacherClasses_(email, all) {
 function getStudentClasses_(email) {
   const enrolls = sheetObjects_('ENROLL').filter(r => norm_(r.studentEmail)===norm_(email) && truthy_(r.active));
   const classes = sheetObjects_('CLASSES');
-  return enrolls.map(e => classes.find(c=>c.classId===e.classId)).filter(Boolean).map(publicClass_);
+  return enrolls.map(e => classes.find(c=>c.classId===e.classId)).filter(c => c && truthy_(c.active)).map(publicClass_);   // 2026-11-25: a deleted class is hidden from its students
 }
 function publicClass_(r){ return {classId:r.classId,teacherEmail:r.teacherEmail,className:r.className,period:r.period,joinCode:r.joinCode,settingsJson:r.settingsJson,active:truthy_(r.active)}; }
 
-function defaultClassSettings_(){ return {releasedStories:[STORY_ORDER[0]],releasedWritingStages:WRITING_ASSIGN_KEYS.slice(),releasedDiscussions:DISCUSSION_KEYS.slice(),releasedPrewritingActivities:PREWRITING_ACTIVITY_KEYS.slice(),releasedStoryActivities:STORY_ORDER.slice(),releasedStoryAnnotations:[],teacherResources:true,assignmentSchedule:{},canvas:{courseId:'',courseName:'',assignmentGroupId:'',assignmentGroupName:'',assignments:{}}}; }
+function defaultClassSettings_(){ return {releasedStories:[STORY_ORDER[0]],releasedWritingStages:WRITING_ASSIGN_KEYS.slice(),releasedDiscussions:DISCUSSION_KEYS.slice(),releasedPrewritingActivities:PREWRITING_ACTIVITY_KEYS.slice(),releasedStoryActivities:STORY_ORDER.slice(),releasedStoryAnnotations:[STORY_ORDER[0]],teacherResources:true,assignmentSchedule:{},canvas:{courseId:'',courseName:'',assignmentGroupId:'',assignmentGroupName:'',assignments:{}}}; }
 function sanitizeClassSettingsForStudent_(s){ s=s||{}; return {releasedStories:s.releasedStories||[STORY_ORDER[0]],releasedWritingStages:s.releasedWritingStages||WRITING_ASSIGN_KEYS.slice(),releasedDiscussions:s.releasedDiscussions||DISCUSSION_KEYS.slice(),releasedPrewritingActivities:s.releasedPrewritingActivities||PREWRITING_ACTIVITY_KEYS.slice(),releasedStoryActivities:s.releasedStoryActivities||STORY_ORDER.slice(),releasedStoryAnnotations:Array.isArray(s.releasedStoryAnnotations)?s.releasedStoryAnnotations:[],teacherResources:s.teacherResources!==false,assignmentSchedule:s.assignmentSchedule||{}}; }
 function getStudentState_(classId,email){ const w=studentWorkRow_(classId,email); return w ? workState_(w) : {}; }
 // A row saved before the 'topic' column existed has no topic value -- treat
@@ -4734,34 +4768,44 @@ function checkFiles(){
 var FILE_FINGERPRINTS = {
   "files": {
     "AppLogic": {
-      "chars": 200505,
-      "md5": "d42a14104bca8f815f64d8f055059f05",
-      "md5ws": "101111588f4617fe04b80903bf608df1"
+      "chars": 200927,
+      "md5": "81a967a4d82620962889113eccc8f7da",
+      "md5ws": "b5cf7a70b5382f46fff4131c8bf76896"
     },
     "BackendClient": {
-      "chars": 549582,
-      "md5": "cfb73dc803ede59c8c186f8c9c1bb9bd",
-      "md5ws": "ac974ba9ecc9b0994a826d7ae05804b3"
+      "chars": 554479,
+      "md5": "de25f14b0ab32bcb87c4832dad653650",
+      "md5ws": "1b9e630a0e6ff6348463093b6f67622b"
     },
     "Images": {
-      "chars": 1469780,
-      "md5": "9c52e9583c74a01bb5ac8eb0619d1dda",
-      "md5ws": "ce295aea7113a87bd2fe262f6a9a79e8"
+      "chars": 1468281,
+      "md5": "af4d4af95c8dbafc49bf6bc459ec8a35",
+      "md5ws": "bff2a660e5ece2f365d6846f8b8d536d"
     },
     "Index": {
-      "chars": 274806,
-      "md5": "36ce8face8a4c903cec8e091efb0a59b",
-      "md5ws": "a3274a0aeedfd36692df296eb7212eb3"
+      "chars": 274836,
+      "md5": "73c79b266176cf3081dd013549245fa1",
+      "md5ws": "3ff8654b1b65b5ce2a9c65f68b7a4bc9"
     },
     "StoryData": {
-      "chars": 126120,
-      "md5": "952186a884551db8794502fb34ee896d",
-      "md5ws": "5a8ca3b83adacb9df55dca06b1a3afdc"
+      "chars": 127228,
+      "md5": "f3ca5cf132fa3efe9e67e8cba66800a2",
+      "md5ws": "90994eebd18aced5adb9f62c328c0a10"
     },
     "WritingWorkshop": {
       "chars": 42467,
       "md5": "4ff37acad3e64ccab0868c93deca7af7",
       "md5ws": "5ec19e5ec58e6475f279b7df11b3e381"
+    },
+    "SharePageUI": {
+      "chars": 14622,
+      "md5": "b41984780328488553c214208080329c",
+      "md5ws": "4f4b636179d21977eca926f4f41babbf"
+    },
+    "ClosedGuard": {
+      "chars": 5101,
+      "md5": "c8fa8ccd558615baa71db8ac7e6ecff2",
+      "md5ws": "8d28a69f18fe9f785f3daae484ba3dfd"
     }
   }
 };

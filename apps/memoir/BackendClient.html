@@ -184,6 +184,14 @@ window.addEventListener("error", function (event) {
   // Everything that can tell a student their work did or did not save is
   // painted here, from one place, off the backend's own counters.
   function paintSaveState_() {
+    // Closed to new work (2026-11-29a): the class isn't taking work, so say that instead of "Reconnecting".
+    if (backend.closedToWork) {
+      const d0 = document.getElementById("syncDot"), l0 = document.getElementById("saveLabel"), t0 = document.getElementById("saveTrouble");
+      if (d0) { d0.classList.remove("saving"); d0.classList.add("error"); }
+      if (l0) l0.textContent = "Closed to new work";
+      if (t0) t0.remove();
+      return;
+    }
     const failing = backend.saveFails > 0, busy = saveBusy_();
     const d = document.getElementById("syncDot"), l = document.getElementById("saveLabel");
     if (d) { d.classList.toggle("saving", busy && !failing); d.classList.toggle("error", failing); }
@@ -229,7 +237,7 @@ window.addEventListener("error", function (event) {
       if (bootVersion && clientVersion && bootVersion !== clientVersion) { showAppUpdatePrompt_({ version: bootVersion, url: data.appUrl || "" }); return; }
       backend.ready = true;
       backend.user = { email: data.email, name: data.name, role: data.role, status: data.accessStatus };
-      backend.classes = data.classes || [];
+      backend.classes = data.classes || []; backend.deletedClasses = data.deletedClasses || [];
       backend.aiConfigured = data.aiConfigured !== false;
       backend.aiFeatures = data.aiFeatures === true;
       backend.access = data.access || [];
@@ -325,7 +333,7 @@ window.addEventListener("error", function (event) {
           if (k) k.settingsJson = JSON.stringify(res.settings);
         }
       }
-      backend.saveFails = 0;
+      backend.saveFails = 0; backend.closedToWork = false;
       backend.saveInFlight = false;
       paintSaveState_();
       if (backend.saveDirty) flushSave_();
@@ -336,7 +344,11 @@ window.addEventListener("error", function (event) {
       backend.saveFails = (backend.saveFails || 0) + 1;
       console.error(e);
       paintSaveState_();
-      backend.saveRetryTimer = setTimeout(() => flushSave_(), Math.min(30000, 800 * Math.pow(2, Math.min(backend.saveFails, 6))));
+      // Closed to new work (2026-11-29a): the server will keep refusing, so don't keep retrying. The work stays
+      // dirty and in this browser's copy; it goes the next time something is saved after the class reopens.
+      backend.closedToWork = /closed this unit/i.test(String(e && e.message || e));
+      if (backend.closedToWork) paintSaveState_();
+      else backend.saveRetryTimer = setTimeout(() => flushSave_(), Math.min(30000, 800 * Math.pow(2, Math.min(backend.saveFails, 6))));
       return { ok: false, error: e };
     }
   }
@@ -366,7 +378,8 @@ window.addEventListener("error", function (event) {
   window.addEventListener("beforeunload", (e) => {
     if (!backend.enabled || !backend.ready || !backend.activeClassId) return;
     flushSave_();
-    if (backend.saveFails > 0) { e.preventDefault(); e.returnValue = ""; return ""; }
+    // While the class is closed nothing can be saved, so warning would only trap the student; the copy stays in this browser.
+    if (backend.saveFails > 0 && !backend.closedToWork) { e.preventDefault(); e.returnValue = ""; return ""; }
   });
 
   // ---- Joining a class, and names -----------------------------------------------------------
@@ -413,7 +426,7 @@ window.addEventListener("error", function (event) {
     render();
   }
   function confirmNameView() {
-    return `<section class="card join-card"><div class="eyebrow">One quick thing</div><h1 class="page-title">What's your name?</h1><p>Your teacher grades by name, so enter your real first and last name. You only need to do this once.</p>${nameFieldsHtml_(backend.user.name)}<button type="button" class="btn btn-primary" id="confirmNameBtn">Save my name</button><p id="confirmNameMsg" class="muted-note" role="status"></p></section>`;
+    return `<section class="card join-card" data-closed-ok><div class="eyebrow">One quick thing</div><h1 class="page-title">What's your name?</h1><p>Your teacher grades by name, so enter your real first and last name. You only need to do this once.</p>${nameFieldsHtml_(backend.user.name)}<button type="button" class="btn btn-primary" id="confirmNameBtn">Save my name</button><p id="confirmNameMsg" class="muted-note" role="status"></p></section>`;
   }
   async function confirmNameCurrent() {
     let b = document.getElementById("confirmNameBtn"), msg = document.getElementById("confirmNameMsg"), name = readNameFields_();
@@ -480,9 +493,9 @@ window.addEventListener("error", function (event) {
     if (!backend.enabled || !backend.ready) return original.manage();
     let pills = backend.classes.map((c) => `<span class="class-pill-wrap"><button type="button" class="class-pill ${c.classId === backend.activeClassId ? "active" : ""}" data-classid="${esc(c.classId)}" title="${esc(classLabel_(c))} · code ${esc(c.joinCode)}">${esc(c.className)}${c.period !== "" && c.period !== null && c.period !== undefined ? `<span class="class-pill-period">${esc(c.period)}</span>` : ""}</button><button type="button" class="icon-btn classEditBtn" data-classid="${esc(c.classId)}" aria-label="Edit ${esc(c.className)}" title="Edit">${icon("pen")}</button></span>`).join("");
     let head = `<div class="page-head dash-head"><h1 class="page-title">Teacher Dashboard</h1></div>
-      <div class="class-row">${pills}<button type="button" class="btn btn-dashed" id="toggleNewClass">+ New class</button><span class="class-row-right">${canvasChip_()}</span></div>
+      <div class="class-row">${pills}<button type="button" class="btn btn-dashed" id="toggleNewClass">+ New class</button>${deletedClassesButton_()}<span class="class-row-right">${canvasChip_()}</span></div>
       <div id="newClassPanel" class="hide">${createClassCard()}</div>`;
-    if (!backend.classes.length) return `<div class="page-head"><h1 class="page-title">Teacher Dashboard</h1><p class="page-sub">Your teacher access is active. Create your first class to get a join code for students.</p></div>${createClassCard()}`;
+    if (!backend.classes.length) return `<div class="page-head"><h1 class="page-title">Teacher Dashboard</h1><p class="page-sub">Your teacher access is active. Create your first class to get a join code for students.</p></div>${createClassCard()}${deletedClassesButton_()}`;
     let dash = backend.dashboard;
     if (!dash) return head + `<div class="hub-loading"><span class="spinner" aria-hidden="true"></span>Loading this class…</div>`;
     let k = currentClass();
@@ -768,6 +781,31 @@ window.addEventListener("error", function (event) {
       if (s) s.gradeSummary = gs;
     });
   }
+  // 2026-11-25: deleted classes are only hidden; this lists them and brings one back.
+  function deletedClassesButton_() {
+    let n = (backend.deletedClasses || []).length;
+    return n ? `<button type="button" class="btn" id="deletedClassesBtn" title="Classes you deleted. Their work and grades are kept.">Deleted classes (${n})</button>` : "";
+  }
+  function openDeletedClasses() {
+    let root = document.getElementById("modalRoot");
+    let list = () => (backend.deletedClasses || []).length ? `<ul style="list-style:none;margin:0 0 12px;padding:0">${backend.deletedClasses.map((c) => `<li style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid rgba(0,0,0,.12)"><span><strong>${esc(c.className)}</strong>${c.period ? " · " + esc(c.period) : ""}${c.deletedAt ? ` <small class="muted-note">· deleted ${esc(new Date(c.deletedAt).toLocaleDateString())}</small>` : ""}</span><button type="button" class="btn restoreClassBtn" data-classid="${esc(c.classId)}">Restore</button></li>`).join("")}</ul>` : `<p class="muted-note">No deleted classes.</p>`;
+    let draw = () => {
+      root.innerHTML = `<div class="modal"><div class="modalbox" role="dialog" aria-modal="true" aria-labelledby="dcTitle"><h3 id="dcTitle">Deleted classes</h3><p class="muted-note">Restoring a class brings it back with all its students, work and grades.</p><div id="deletedClassesList">${list()}</div><p id="deletedClassesMsg" class="muted-note" role="status"></p><div class="modal-actions"><span class="grow"></span><button type="button" class="btn modal-dismiss" id="closeDeletedClasses">Close</button></div></div></div>`;
+      document.getElementById("closeDeletedClasses").onclick = () => (root.innerHTML = "");
+      root.querySelectorAll(".restoreClassBtn").forEach((btn) => {
+        btn.onclick = async () => {
+          btn.disabled = true;
+          try {
+            let r = await rpc("restoreClass", { classId: btn.dataset.classid });
+            backend.classes = r.classes || backend.classes; backend.deletedClasses = r.deleted || [];
+            root.innerHTML = ""; backend.dashboard = null; loadDashboard(r.classId);
+          } catch (e) { btn.disabled = false; let m = document.getElementById("deletedClassesMsg"); if (m) m.textContent = e.message; }
+        };
+      });
+    };
+    draw();
+    rpc("getDeletedClasses", {}).then((r) => { backend.deletedClasses = r.deleted || []; if (document.getElementById("deletedClassesList")) draw(); }).catch(() => {});
+  }
   function openEditClass(classId) {
     let c = backend.classes.find((x) => x.classId === classId);
     if (!c) return;
@@ -775,9 +813,9 @@ window.addEventListener("error", function (event) {
     root.innerHTML = `<div class="modal"><div class="modalbox" role="dialog" aria-modal="true" aria-labelledby="ecTitle"><h3 id="ecTitle">Edit class</h3>
       <div class="field"><label for="editClassName">Class name</label><input id="editClassName" value="${esc(c.className)}"></div>
       <div class="field"><label for="editClassPeriod">Period / section</label><input id="editClassPeriod" value="${esc(c.period)}"></div>
-      <p class="muted-note">Archiving hides the class from your dashboard. Student work stays in the backend spreadsheet.</p>
+      <p class="muted-note">Deleting hides the class from you and your students. Their work and grades are kept, and you can restore it from Deleted classes.</p>
       <p id="editClassMsg" class="muted-note" role="status"></p>
-      <div class="modal-actions"><button type="button" class="btn btn-danger-ghost" id="archiveClassBtn">Archive class</button><span class="grow"></span><button type="button" class="btn modal-dismiss" id="cancelEditClass">Cancel</button><button type="button" class="btn btn-primary" id="saveEditClass">Save</button></div></div></div>`;
+      <div class="modal-actions"><button type="button" class="btn btn-danger-ghost" id="archiveClassBtn">Delete class</button><span class="grow"></span><button type="button" class="btn modal-dismiss" id="cancelEditClass">Cancel</button><button type="button" class="btn btn-primary" id="saveEditClass">Save</button></div></div></div>`;
     document.getElementById("cancelEditClass").onclick = () => (root.innerHTML = "");
     document.getElementById("saveEditClass").onclick = async () => {
       let name = document.getElementById("editClassName").value.trim(), period = document.getElementById("editClassPeriod").value.trim();
@@ -795,11 +833,12 @@ window.addEventListener("error", function (event) {
     };
     let arch = document.getElementById("archiveClassBtn");
     arch.onclick = async () => {
-      if (arch.dataset.armed !== "1") { arch.dataset.armed = "1"; arch.textContent = "Click again to archive"; setTimeout(() => { if (arch) { arch.dataset.armed = "0"; arch.textContent = "Archive class"; } }, 4000); return; }
+      if (arch.dataset.armed !== "1") { arch.dataset.armed = "1"; arch.textContent = "Click again to delete"; setTimeout(() => { if (arch) { arch.dataset.armed = "0"; arch.textContent = "Delete class"; } }, 4000); return; }
       arch.disabled = true;
       try {
         await rpc("archiveClass", { classId });
         backend.classes = backend.classes.filter((x) => x.classId !== classId);
+        rpc("getDeletedClasses", {}).then((r) => { backend.deletedClasses = r.deleted || []; render(); }).catch(() => {});
         delete backend.dashboardCache[classId];
         root.innerHTML = "";
         let next = (backend.classes[0] || {}).classId || "";
@@ -1831,6 +1870,7 @@ window.addEventListener("error", function (event) {
     if (byId("toggleNewClass")) byId("toggleNewClass").onclick = () => byId("newClassPanel").classList.toggle("hide");
     q(".class-pill").forEach((b) => (b.onclick = () => { backend.gradeCache = {}; backend.shareLoadedFor = ""; loadDashboard(b.dataset.classid); }));
     q(".classEditBtn").forEach((b) => (b.onclick = () => openEditClass(b.dataset.classid)));
+    if (byId("deletedClassesBtn")) byId("deletedClassesBtn").onclick = openDeletedClasses;
     if (byId("openCanvasSetup")) byId("openCanvasSetup").onclick = openCanvasSetupModal;
     // ---- Canvas setup ----
     if (byId("canvasConnectBtn")) byId("canvasConnectBtn").onclick = async () => {

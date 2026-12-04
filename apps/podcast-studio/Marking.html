@@ -5,6 +5,8 @@
 // moves their row to its new group at once (place); marks save on the click, comments 2.5 s after
 // typing stops and on blur (kept on this device until confirmed); saves for one student run in
 // order and the last action wins; ⤢ Focused grading on every screen.
+// 2026-11-09a: submitted date/time and On time / Late on every row; "Find a student"; resubmitted Final Episode
+// rows stay put while re-marking until "✓ Done — next →" / "Keep"; highlight comments on writing boxes (PC.notes).
 // ============================================================================
 (function () {
   var M = PC.M = { data: null, hideNot: false, focus: null, order: [] };
@@ -20,7 +22,7 @@
   ];
   function groupOf(r) {
     var c = r.cell;
-    if (c.redo) return 'redo';
+    if (r.hold || c.redo) return 'redo';
     if (c.excluded) return 'excluded';
     if (M.data.item.kind === 'quiz') return c.submitted ? 'graded' : 'none';
     if (c.toGrade) return 'ready';
@@ -30,6 +32,7 @@
 
   // ---------------------------------------------------------------- view
   PC.views.marking = function (app) {
+    closeFocus();   // a re-drawn marking screen never keeps an old focus overlay (2026-11-18)
     app.innerHTML = '<section class="pc-card pc-skeleton"><p>Opening the marking screen…</p></section>';
     load(app, PC.state.focusEmail || '');
   };
@@ -40,6 +43,7 @@
       d.rows.forEach(function (r) { r.group = groupOf(r); });
       draw(app);
       restoreLocalComments();
+      applySearch();
       var target = scrollTo || firstToMark();
       if (target) setTimeout(function () { var el = document.querySelector('.pc-mrow[data-email="' + cssEsc(target) + '"]'); if (el) { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); el.classList.add('is-jump'); setTimeout(function () { el.classList.remove('is-jump'); }, 2400); } }, 120);
     }).catch(function (e) { PC.fail(app, e); });
@@ -69,9 +73,17 @@
         '<div class="pc-mgroup-list"' + (collapsed ? ' hidden' : '') + '>' + rows.map(rowHtml).join('') + '</div>' +
         (collapsed ? '' : '<p class="pc-empty pc-mgroup-empty"' + (rows.length ? ' hidden' : '') + '>No students here.</p>') + '</section>';
     }).join('');
-    app.innerHTML = '<div class="pc-mhead"><button type="button" class="pc-btn" data-act="markBack">← Back to Dashboard</button>' + tabs + '<button type="button" class="pc-btn small" data-act="markRefresh">↻ Refresh</button></div>' + top +
+    var search = '<div class="pc-msearch" role="search"><label class="pc-msearch-box"><span class="pc-sr">Find a student</span><span aria-hidden="true" class="pc-msearch-icon">⌕</span>' +
+      '<input type="search" id="mSearch" class="pc-input" placeholder="Find a student (name or email) — press /" autocomplete="off" value="' + esc(M.search || '') + '"></label><span class="pc-msearch-count" id="mSearchCount" aria-live="polite"></span></div>';
+    app.innerHTML = '<div class="pc-mhead"><button type="button" class="pc-btn" data-act="markBack">← Back to Dashboard</button>' + tabs + '<button type="button" class="pc-btn small" data-act="markRefresh">↻ Refresh</button></div>' + top + search +
       '<div class="pc-mgroups" id="pcMGroups">' + groups + '</div><div id="pcFocus" class="pc-focus-overlay" hidden></div>';
-    PC.byId('mHideNot').onchange = function () { M.hideNot = this.checked; PC.store.set('pcHideNot', M.hideNot); draw(app); restoreLocalComments(); };
+    PC.byId('mHideNot').onchange = function () { M.hideNot = this.checked; PC.store.set('pcHideNot', M.hideNot); draw(app); restoreLocalComments(); applySearch(); };
+    var sb = PC.byId('mSearch');
+    sb.oninput = function () { M.search = this.value; applySearch(); };
+    sb.onkeydown = function (e) {
+      if (e.key === 'Escape') { e.stopPropagation(); this.value = ''; M.search = ''; applySearch(); }
+      if (e.key === 'Enter') { e.preventDefault(); var first = document.querySelector('#pcMGroups .pc-mrow:not([hidden])'); if (first) { first.scrollIntoView({ block: 'start', behavior: 'smooth' }); first.classList.add('is-jump'); setTimeout(function () { first.classList.remove('is-jump'); }, 2400); } }
+    };
   }
   M.hideNot = PC.store.get('pcHideNot', false);
   function promptHtml() {
@@ -106,12 +118,23 @@
   function selfTotal(r) {
     var sf = selfOf(r), it = M.data.item; if (!sf) return null;
     if (it.type === 'rubric') return sf.score === null || sf.score === undefined ? null : Number(sf.score);
-    if (it.type === 'criteria') { var defs = M.data.criteria || [], cr = sf.crit || {}; return defs.every(function (c) { return cr[c.id] !== undefined; }) ? defs.reduce(function (t, c) { return t + Number(cr[c.id]); }, 0) : null; }
+    if (it.type === 'criteria') { var defs = (M.data.criteria || []).filter(function (c) { return c.selfAssess !== false; }), cr = sf.crit || {}; return defs.every(function (c) { return cr[c.id] !== undefined; }) ? defs.reduce(function (t, c) { return t + Number(cr[c.id]); }, 0) : null; }
     return null;
   }
+  // Core Character (2026-11-19b): the app fills this row from the first turn-in and the due date; the teacher can change it.
+  function autoNoteHtml(r, cd) {
+    var g = r.grade || {}, a = (g.auto || {})[cd.id], v = (g.criteria || {})[cd.id];
+    if (a) {
+      var when = a.first ? 'Turned in ' + PC.fmtDate(a.first, true) + (a.est ? ' or earlier' : '') : 'Not turned in';
+      return '✓ Filled in by the app: ' + esc(when) + (a.due ? ' · due ' + esc(PC.fmtDate(a.due, true)) : '') + '. Click a level to change it.';
+    }
+    if (v !== undefined) return 'You set this. <button type="button" class="pc-link" data-act="autoReset" data-email="' + esc(r.email) + '" data-crit="' + esc(cd.id) + '">Use the turn-in time instead</button>';
+    return 'Filled in by the app once the episode is turned in and it has a due date.';
+  }
+  A.autoReset = function (el) { var p = {}; p[el.dataset.crit] = null; mark(el.dataset.email, holdPatch(rowOf(el.dataset.email), { criteria: p })); };
   function selfNoteHtml(r, critId) {
     var sf = selfOf(r), it = M.data.item, g = r.grade || {};
-    if (it.type !== 'rubric' && it.type !== 'criteria') return '';
+    if ((it.type !== 'rubric' && it.type !== 'criteria') || !M.data.selfOn) return '';
     var pick = sf ? (critId ? (sf.crit || {})[critId] : sf.score) : undefined, why = sf ? (critId ? (sf.why || {})[critId] : sf.why) : '';
     if (pick === undefined || pick === null) return '<p class="pc-self-note is-none">' + (r.cell.submitted ? 'No self-assessment' + (critId ? ' for this criterion.' : '.') : 'No self-assessment yet.') + '</p>';
     var label = critId ? '' : ((M.data.rubric || []).filter(function (b) { return Number(b.score) === Number(pick); })[0] || {}).label;
@@ -121,7 +144,8 @@
   }
   function badges(r) {
     var it = M.data.item, c = r.cell, g = r.grade || {}, out = [];
-    if (c.redo) out.push('<span class="pc-mbadge is-redo">↻ ' + (it.kind === 'discussion' ? 'REDONE' : 'RESUBMITTED') + ' — needs regrade</span>');
+    if (r.hold) out.push('<span class="pc-mbadge is-redo">↻ RESUBMITTED — re-marking</span>');
+    else if (c.redo) out.push('<span class="pc-mbadge is-redo">↻ ' + (it.kind === 'discussion' ? 'REDONE' : 'RESUBMITTED') + ' — needs regrade</span>');
     else if (c.toGrade) out.push('<span class="pc-mbadge is-needs">Needs grading</span>');
     if (c.excluded) out.push('<span class="pc-mbadge">' + (c.classExcluded ? 'Not graded for this class' : 'Excluded') + '</span>');
     if (it.kind === 'quiz') { if (c.submitted) out.push('<span class="pc-mbadge is-graded">' + c.score + '/' + (c.max || it.max) + '</span>'); else if (c.started) out.push('<span class="pc-mbadge">In progress</span>'); }
@@ -145,18 +169,24 @@
   function episodeName(v) { var e = (M.data.library || []).filter(function (x) { return x.id === v; })[0]; return e ? '<a href="' + esc(e.url) + '" target="_blank" rel="noopener">' + esc(e.show + ': ' + e.title) + ' ↗</a> <small class="pc-muted">(' + esc(e.format) + ')</small>' : esc(v); }
   function linkify(t) { return esc(t).replace(/https?:\/{2}[^\s<]+[^\s<.,;:!?)\]\x27\x22]/g, function (m) { return '<a href="' + m + '" target="_blank" rel="noopener">' + m + '</a>'; }); }
   function linkHtml(v) { return /^https?:\/{2}/i.test(v) ? '<a class="pc-mlink" href="' + esc(v) + '" target="_blank" rel="noopener">' + esc(v.length > 70 ? v.slice(0, 68) + '…' : v) + ' ↗</a>' : esc(v); }
+  function linkHtmlNamed(url, name) { return /^https?:\/{2}/i.test(url || '') ? '<a class="pc-mlink" href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(name) + ' ↗</a>' : esc(name); }
   function workHtml(r) {
     var d = M.data, k = d.item.kind, w = r.work;
     if (r.unreadable) return '<p class="pc-error">This copy couldn’t be read. A backup is in the WorkBackups tab (editor tool: listWorkBackups).</p>';
     if (k === 'quiz') return quizWorkHtml(r);
     if (k === 'discussion') {
-      var posts = (w && w.posts) || [];
-      if (!posts.length) return '<p class="pc-empty">No posts yet.</p>';
-      return posts.map(function (p) { return '<div class="pc-mpost' + (p.replyTo ? ' is-reply' : '') + '">' + (p.replyTo ? '<div class="pc-mpost-ctx">↳ Reply to <b>' + esc(p.replyTo) + '</b>: “' + esc(p.replyToText) + (p.replyToText.length >= 160 ? '…' : '') + '”</div>' : '<div class="pc-mpost-ctx">Post</div>') + '<div class="pc-post-text pc-readable">' + linkify(p.text) + '</div><time>' + esc(PC.fmtDate(p.createdAt, true)) + (p.editedAt ? ' · edited' : '') + '</time></div>'; }).join('');
+      var posts = (w && w.posts) || [], pt = r.party, ptHtml = '';
+      // Listening Party (2026-11-12a): their own episode, the one they were given first, and whether they replied to it.
+      if (pt) ptHtml = '<div class="pc-mparty">' + (pt.own ? '<span>Their episode: ' + linkHtmlNamed(pt.own.link, pt.own.show) + '</span>' : '<span class="pc-muted">No Final Episode turned in yet</span>') +
+        (pt.first ? '<span>🎧 Listens first to: ' + linkHtmlNamed(pt.first.link, pt.first.show) + ' <span class="pc-muted">(' + esc((pt.first.names || []).join(', ')) + ')</span> ' + (pt.first.replied ? '<b class="pc-mparty-ok">✓ replied to it</b>' : '<b class="pc-mparty-no">no reply to it yet</b>') + '</span>' : '<span class="pc-muted">No first episode given yet (they get one when they open the page)</span>') + '</div>';
+      if (!posts.length) return ptHtml + '<p class="pc-empty">No posts yet.</p>';
+      return ptHtml + posts.map(function (p) { return '<div class="pc-mpost' + (p.replyTo ? ' is-reply' : '') + '">' + (p.replyTo ? '<div class="pc-mpost-ctx">↳ Reply to <b>' + esc(p.replyTo) + '</b>: “' + esc(p.replyToText) + (p.replyToText.length >= 160 ? '…' : '') + '”</div>' : '<div class="pc-mpost-ctx">Post</div>') + '<div class="pc-post-text pc-readable">' + linkify(p.text) + '</div><time>' + esc(PC.fmtDate(p.createdAt, true)) + (p.editedAt ? ' · edited' : '') + '</time></div>'; }).join('');
     }
     var f = (w && w.f) || {}, stats = r.stats || {};
-    if (!w || !hasWriting(f)) return '<p class="pc-empty">Nothing written yet.</p>';
-    var known = {}, out = '';
+    // Cover Art: the cover the student uploaded for the Listening Party (2026-11-17a); not part of what is graded.
+    var coverUp = r.coverImg ? '<div class="pc-mcover"><img src="' + esc(r.coverImg) + '" alt="Uploaded cover"><span>Cover uploaded for the Listening Party</span></div>' : '';
+    if (!w || !hasWriting(f)) return coverUp + '<p class="pc-empty">Nothing written yet.</p>';
+    var known = {}, out = coverUp;
     (d.content.fields || []).forEach(function (fd) {
       known[fd.id] = true;
       var v = f[fd.id];
@@ -167,11 +197,13 @@
         body = rows.length ? '<div class="pc-table-wrap"><table class="pc-table pc-mrows"><thead><tr>' + fd.cols.map(function (c) { return '<th>' + esc(c.label) + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.map(function (row) { return '<tr>' + fd.cols.map(function (c) { return '<td>' + esc(row[c.id] || '') + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' + (fd.min ? '<div class="pc-mmeta">' + rows.length + ' of ' + fd.min + ' rows asked for</div>' : '') : '<p class="pc-empty">—</p>';
       } else if (fd.kind === 'long') {
         var t = String(v || '');
-        body = t ? '<div class="pc-mtext pc-readable" data-say="' + esc(fd.id) + '">' + PC.stats.highlightHtml(t, stats[fd.id]) + '</div><div class="pc-mmeta">' + PC.plural(PC.words(t), 'word') + (fd.minWords ? ' · asked for ' + fd.minWords + '+' : '') + '</div>' + PC.stats.chipsHtml(stats[fd.id], t) + pasteLegend(stats[fd.id]) : '<p class="pc-empty">—</p>';
+        var fnotes = (r.notes || []).filter(function (n) { return n.field === fd.id; });
+        body = t ? '<div class="pc-mtext pc-readable' + (d.notesOn ? ' pc-notable' : '') + '" data-say="' + esc(fd.id) + '"' + (d.notesOn ? ' data-note-field="' + esc(fd.id) + '" data-email="' + esc(r.email) + '" title="Select words to leave a comment on them"' : '') + '>' + (d.notesOn && fnotes.length ? PC.notes.textHtml(t, fnotes, PC.notes.pasteRanges(t, stats[fd.id])) : PC.stats.highlightHtml(t, stats[fd.id])) + '</div>' +
+          (d.notesOn ? '<div class="pc-notes-slot" data-email="' + esc(r.email) + '" data-field="' + esc(fd.id) + '">' + notesListHtml(r, fd.id, t) + '</div>' : '') + '<div class="pc-mmeta">' + PC.plural(PC.words(t), 'word') + (fd.minWords ? ' · asked for ' + fd.minWords + '+' : '') + '</div>' + PC.stats.chipsHtml(stats[fd.id], t) + pasteLegend(stats[fd.id]) : '<p class="pc-empty">—</p>';
       } else if (fd.kind === 'episode') body = v ? '<p>' + episodeName(v) + '</p>' : '<p class="pc-empty">—</p>';
       else if (fd.kind === 'link') body = v ? '<p>' + linkHtml(String(v)) + '</p>' : '<p class="pc-empty">No link</p>';
       else body = v ? '<p>' + esc(v) + '</p>' : '<p class="pc-empty">—</p>';
-      out += '<div class="pc-mfield pc-mfield-' + esc(fd.kind) + '"><div class="pc-mflabel">' + esc(fd.label) + '</div>' + body + '</div>';
+      out += '<div class="pc-mfield pc-mfield-' + esc(fd.kind) + (fd.look === 'title' || fd.look === 'tagline' ? ' pc-mlook-' + fd.look : '') + '"><div class="pc-mflabel">' + esc(fd.label) + '</div>' + body + '</div>';
     });
     Object.keys(f).forEach(function (id) { if (known[id] || !hasWriting(f[id])) return; out += '<div class="pc-mfield"><div class="pc-mflabel">' + esc(id) + ' <small>(a box no longer on the form)</small></div><p>' + esc(typeof f[id] === 'string' ? f[id] : JSON.stringify(f[id])) + '</p></div>'; });
     return out;
@@ -219,13 +251,14 @@
       h += M.data.criteria.map(function (cd) {
         var v = cr[cd.id];
         return '<div class="pc-crit" data-crit="' + esc(cd.id) + '"><div class="pc-crit-head"><b>' + esc(cd.label) + '</b><label class="pc-crit-score"><span class="pc-sr">' + esc(cd.label) + ' score</span><input type="number" class="pc-input pc-crit-box" data-email="' + e + '" data-crit="' + esc(cd.id) + '" min="0" max="' + cd.max + '" step="0.5" value="' + (v === undefined ? '' : v) + '"><span>/' + cd.max + '</span></label></div>' +
-          '<div class="pc-bands is-crit" role="group" aria-label="' + esc(cd.label) + '">' + cd.bands.map(function (b) { var on = v !== undefined && Number(v) === b.score, me = selfOf(r) && (selfOf(r).crit || {})[cd.id] !== undefined && Number(selfOf(r).crit[cd.id]) === b.score; return '<button type="button" class="pc-band pc-crit-band' + (on ? ' is-on' : '') + (me ? ' is-self' : '') + '" data-act="markCrit" data-email="' + e + '" data-crit="' + esc(cd.id) + '" data-score="' + b.score + '" aria-pressed="' + on + '" title="' + esc(b.text) + '"><b>' + b.score + '</b><span>' + esc(b.text.split('. ')[0]) + '</span>' + (me ? '<i class="pc-self-tag">★ Student</i>' : '') + '</button>'; }).join('') + '</div><div class="pc-self-slot" data-email="' + e + '" data-crit="' + esc(cd.id) + '">' + selfNoteHtml(r, cd.id) + '</div></div>';
+          '<div class="pc-bands is-crit" role="group" aria-label="' + esc(cd.label) + '">' + cd.bands.map(function (b) { var on = v !== undefined && Number(v) === b.score, me = selfOf(r) && (selfOf(r).crit || {})[cd.id] !== undefined && Number(selfOf(r).crit[cd.id]) === b.score; return '<button type="button" class="pc-band pc-crit-band' + (on ? ' is-on' : '') + (me ? ' is-self' : '') + '" data-act="markCrit" data-email="' + e + '" data-crit="' + esc(cd.id) + '" data-score="' + b.score + '" aria-pressed="' + on + '" title="' + esc(b.text) + '"><b>' + b.score + '</b><span>' + esc(b.text.split('. ')[0]) + '</span>' + (me ? '<i class="pc-self-tag">★ Student</i>' : '') + '</button>'; }).join('') + '</div>' + (cd.auto ? '<p class="pc-small pc-muted pc-auto-note" data-email="' + e + '" data-crit="' + esc(cd.id) + '">' + autoNoteHtml(r, cd) + '</p>' : '<div class="pc-self-slot" data-email="' + e + '" data-crit="' + esc(cd.id) + '">' + selfNoteHtml(r, cd.id) + '</div>') + '</div>';
       }).join('') + '<p class="pc-crit-total" data-email="' + e + '">' + critTotal(r) + '</p>';
     } else {
       h += '<div class="pc-mquiz-panel">' + quizPanelInner(r) + '</div>';
     }
     if (it.type !== 'auto' && it.type !== 'criteria') h += '<label class="pc-score-entry"><span>Score (0–' + it.max + ', halves allowed)</span><input type="number" class="pc-input pc-score-box" data-email="' + e + '" min="0" max="' + it.max + '" step="0.5" value="' + (score === null || score === undefined ? '' : score) + '"></label>';
-    if (c.redo) h += '<button type="button" class="pc-btn small" data-act="markKeep" data-email="' + e + '">Keep ' + c.score + '/' + it.max + '</button>';
+    if (it.type === 'criteria') h += '<div class="pc-resub" data-email="' + e + '"' + (c.redo || r.hold ? '' : ' hidden') + '>' + resubInner(r) + '</div>';
+    else if (c.redo) h += '<button type="button" class="pc-btn small" data-act="markKeep" data-email="' + e + '">Keep ' + c.score + '/' + it.max + '</button>';
     h += '<label class="pc-check pc-exclude"><input type="checkbox" class="pc-ex-box" data-email="' + e + '"' + (c.studentExcluded ? ' checked' : '') + '><span>Exclude from grade</span></label>';
     h += '<label class="pc-field"><span>Optional feedback comment for the student</span><textarea class="pc-input pc-comment" rows="3" maxlength="6000" data-email="' + e + '" data-ctx="' + esc(ctx) + '">' + esc(g.comment || '') + '</textarea></label><span class="pc-mstate" id="ms_' + e.replace(/[^a-z0-9]/gi, '_') + '" aria-live="polite"></span>';
     return h + '</div>';
@@ -269,8 +302,21 @@
   }
   function rowHtml(r) {
     return '<article class="pc-mrow" data-email="' + esc(r.email) + '"><header class="pc-mrow-head"><h3>' + esc(r.name) + '</h3><div class="pc-mbadges">' + badges(r) + '</div>' +
-      '<button type="button" class="pc-btn small ghost pc-focus-btn" data-act="markFocus" data-email="' + esc(r.email) + '" title="Open this student’s work full-screen beside the rubric">⤢ Focused grading</button></header>' +
-      '<div class="pc-mrow-work">' + workHtml(r) + (r.submittedAt ? '<div class="pc-small pc-muted">Turned in ' + esc(PC.fmtDate(r.submittedAt, true)) + '</div>' : '') + '</div>' + panelHtml(r) + '</article>';
+      subTimeHtml(r) + '<button type="button" class="pc-btn small ghost pc-focus-btn" data-act="markFocus" data-email="' + esc(r.email) + '" title="Open this student’s work full-screen beside the rubric">⤢ Focused grading</button></header>' +
+      '<div class="pc-mrow-work">' + workHtml(r) + '</div>' + panelHtml(r) + '</article>';
+  }
+  // ---------- Submitted date/time and On time / Late (2026-11-09a; Short Story Lab's subTimeHtml_) ----------
+  function lateText(ms) {
+    var h = ms / 3600000;
+    if (h < 1) return 'Late · ' + Math.max(1, Math.round(ms / 60000)) + ' min';
+    if (Math.round(h) < 24) return 'Late · ' + PC.plural(Math.round(h), 'hour');
+    return 'Late · ' + PC.plural(Math.ceil(h / 24 - 0.0001), 'day');
+  }
+  function subTimeHtml(r) {
+    var it = M.data.item, iso = r.submittedAt; if (!iso) return '<span class="pc-subtime" data-email="' + esc(r.email) + '"></span>';
+    var verb = it.kind === 'discussion' ? 'Posted' : 'Submitted', due = M.data.due, tag = '';
+    if (due) { var late = new Date(iso).getTime() - new Date(due).getTime(); tag = late > 60000 ? ' <b class="pc-late is-late" title="Due ' + esc(PC.fmtDate(due, true)) + '">' + esc(lateText(late)) + '</b>' : ' <b class="pc-late is-ontime" title="Due ' + esc(PC.fmtDate(due, true)) + '">On time</b>'; }
+    return '<span class="pc-subtime" data-email="' + esc(r.email) + '"><time datetime="' + esc(iso) + '">' + verb + ' ' + esc(PC.fmtDate(iso, true)) + '</time>' + tag + '</span>';
   }
   function rowOf(email) { return M.data.rows.filter(function (r) { return r.email === email; })[0]; }
   function refreshRow(email) {
@@ -287,8 +333,10 @@
       var tot = el.querySelector('.pc-crit-total'); if (tot) tot.innerHTML = critTotal(r);
     }
     el.querySelectorAll('.pc-self-slot').forEach(function (n) { n.innerHTML = selfNoteHtml(r, n.dataset.crit || ''); });
+    el.querySelectorAll('.pc-auto-note').forEach(function (n) { var cd = (M.data.criteria || []).filter(function (c) { return c.id === n.dataset.crit; })[0]; if (cd) n.innerHTML = autoNoteHtml(r, cd); });
     var ex = el.querySelector('.pc-ex-box'); if (ex) ex.checked = !!r.cell.studentExcluded;
     var keep = el.querySelector('[data-act="markKeep"]'); if (keep && !r.cell.redo) keep.remove();
+    resubRefresh(el, r);
     updateFocusCount();
   }
   /** Mirrors the server's pcCellState_ (Grading.js) after a mark changes, so a live move and a fresh load agree. */
@@ -346,6 +394,7 @@
       if (g.hideEmpty) sec.hidden = !n;
       var empty = sec.querySelector(':scope > .pc-mgroup-empty'); if (empty) empty.hidden = !!n;
     });
+    if (M.search) applySearch();
   }
   function msState(email, text, kind) { var el = PC.byId('ms_' + email.replace(/[^a-z0-9]/gi, '_')); if (el) { el.textContent = text; el.className = 'pc-mstate' + (kind ? ' is-' + kind : ''); } }
 
@@ -360,7 +409,7 @@
     if (patch.criteria) {
       r.grade = r.grade || {}; var cr = Object.assign({}, r.grade.criteria || {});
       Object.keys(patch.criteria).forEach(function (id) { if (patch.criteria[id] === null) delete cr[id]; else cr[id] = patch.criteria[id]; });
-      r.grade.criteria = cr; r.grade.markedFp = r.viewFp;
+      r.grade.criteria = cr; if (!patch.hold) r.grade.markedFp = r.viewFp;
       var defs = M.data.criteria || [], all = defs.every(function (c) { return cr[c.id] !== undefined; });
       r.cell.score = all ? defs.reduce(function (t, c) { return t + Number(cr[c.id]); }, 0) : null;
     }
@@ -385,6 +434,13 @@
     var r = rowOf(email), it = M.data.item;
     var payload = Object.assign({ classId: cid(), itemKey: it.key, email: email }, patch);
     if (patch.score !== undefined || patch.criteria) payload.markedFp = r ? r.viewFp : '';
+    if (patch.comment !== undefined && r) {
+      // What this screen last saw is worked out NOW, when the save leaves, not when it was typed: an earlier save of
+      // ours may have landed in between (2026-11-12a). sentComments = ours that the server hasn't answered yet.
+      payload.prevComment = seenComment(r);
+      payload.sentComments = (r.sentComments || []).slice(-8);
+      r.sentComments = (r.sentComments || []).concat([patch.comment]).slice(-8);
+    }
     msState(email, 'Saving…');
     PC.rpc('saveGrade', payload, { retry: true }).then(function (res) {
       q.busy = false;
@@ -394,12 +450,13 @@
       } else {
         var g = res.grade; r.grade = Object.assign(r.grade || {}, g);
         if (g.criteria) r.grade.criteria = g.criteria;
+        if (g.auto) r.grade.auto = g.auto;
         if (M.data.item.kind !== 'quiz') r.cell.score = g.score;   // the quiz's score is its own, not the grade row's
         r.cell.studentExcluded = g.excluded;
         // A mark still waiting in the queue is newer than this answer: keep showing it (last action wins).
         if (q.next) markLocally(r, q.next);
         settle(r);
-        if (patch.comment !== undefined) { r.confirmedComment = g.comment; if (localCommentMatches(email, g.comment)) PC.store.del(lcKey(email)); }
+        if (patch.comment !== undefined) { r.confirmedComment = g.comment; r.sentComments = []; if (localCommentMatches(email, g.comment)) PC.store.del(lcKey(email)); }
         refreshRow(email); placeSoon(email); msState(email, 'Saved', 'ok'); clearFailed(email);
       }
       pump(email);
@@ -424,7 +481,7 @@
   A.markCrit = function (el) {
     var email = el.dataset.email, r = rowOf(email), id = el.dataset.crit, s = Number(el.dataset.score), cur = (((r.grade || {}).criteria) || {})[id];
     var p = {}; p[id] = cur !== undefined && Number(cur) === s ? null : s;   // clicking the selected band again clears it
-    mark(email, { criteria: p });
+    mark(email, holdPatch(r, { criteria: p }));
   };
   document.addEventListener('change', function (e) {
     var t = e.target;
@@ -437,16 +494,17 @@
     }
     if (t.classList.contains('pc-crit-box') && PC.state.view === 'marking') {
       var em = t.dataset.email, id = t.dataset.crit, cd = (M.data.criteria || []).filter(function (c) { return c.id === id; })[0], raw = t.value.trim(), p = {};
-      if (raw === '') { p[id] = null; return mark(em, { criteria: p }); }
+      if (raw === '') { p[id] = null; return mark(em, holdPatch(rowOf(em), { criteria: p })); }
       var x = Number(raw);
       if (!cd || !isFinite(x) || x < 0 || x > cd.max || Math.round(x * 2) !== x * 2) { badCrit(t, cd); return; }
-      p[id] = x; mark(em, { criteria: p });
+      p[id] = x; mark(em, holdPatch(rowOf(em), { criteria: p }));
     }
     if (t.classList.contains('pc-ex-box') && PC.state.view === 'marking') mark(t.dataset.email, { excluded: t.checked });
   });
 
   // ---------------------------------------------------------------- comments
   function lcKey(email) { return 'pcgc|' + cid() + '|' + M.data.item.key + '|' + email; }
+  function seenComment(r) { return r.confirmedComment !== undefined ? r.confirmedComment : ((r.grade || {}).comment || ''); }
   function localCommentMatches(email, text) { var x = PC.store.get(lcKey(email), null); return !x || x.text === text; }
   var CT = {};
   function queueComment(box, now) {
@@ -456,7 +514,13 @@
     var text = box.value;
     PC.store.set(lcKey(email), { text: text, prev: r.confirmedComment !== undefined ? r.confirmedComment : ((r.grade || {}).comment || ''), at: Date.now() });
     clearTimeout(CT[email]);
-    var send = function () { var prev = r.confirmedComment !== undefined ? r.confirmedComment : ((r.grade || {}).comment || ''); if (text === prev) { PC.store.del(lcKey(email)); return; } enqueue(email, { comment: text, prevComment: prev }); };
+    var send = function () {
+      // Compare with the newest thing on its way (queued, else sent and unanswered), else with what the server confirmed.
+      var q = Q[email], sent = r.sentComments || [], prev = seenComment(r);
+      var last = q && q.next && q.next.comment !== undefined ? q.next.comment : (sent.length ? sent[sent.length - 1] : prev);
+      if (text === last) { if (text === prev && !sent.length) PC.store.del(lcKey(email)); return; }
+      enqueue(email, { comment: text });
+    };
     if (now) send(); else { msState(email, 'Saving soon…'); CT[email] = setTimeout(send, 2500); }
   }
   function flushComments() { document.querySelectorAll('.pc-comment').forEach(function (b) { var em = b.dataset.email; if (CT[em]) { clearTimeout(CT[em]); CT[em] = null; queueComment(b, true); } }); }
@@ -470,7 +534,7 @@
       if (x.text === cur) { PC.store.del(k); return; }
       var box = document.querySelector('.pc-comment[data-email="' + cssEsc(email) + '"]'); if (!box) return;
       box.value = x.text; r.confirmedComment = x.prev; msState(email, 'Unsaved comment put back. Saving…', 'warn');
-      enqueue(email, { comment: x.text, prevComment: x.prev });
+      enqueue(email, { comment: x.text });
     });
   }
 
@@ -488,10 +552,194 @@
   }
   A.failRetry = function (el) {
     var f = FAILED[el.dataset.email]; if (!f) return; delete FAILED[el.dataset.email]; drawFailed();
-    var p = Object.assign({}, f.patch); if (p.comment !== undefined && f.current !== undefined) p.prevComment = f.current;
+    var p = Object.assign({}, f.patch), r = rowOf(el.dataset.email);
+    if (p.comment !== undefined && f.current !== undefined && r) r.confirmedComment = f.current;   // you have now seen it: Retry saves yours over it
     enqueue(el.dataset.email, p);
   };
   A.failDismiss = function (el) { delete FAILED[el.dataset.email]; drawFailed(); };
+
+  // ---------------------------------------------------------------- resubmitted rubric work (2026-11-09a)
+  // Macbeth 2026-11-09a's rule: a resubmitted Final Episode stays in Resubmitted while the teacher re-marks the
+  // criteria (saves go with hold, so the server keeps the old version stamp); "Keep" / "✓ Done — next →" stamp the
+  // version they read in one call, file it under Graded and go to the next one waiting.
+  function holdPatch(r, patch) {
+    if (!r || M.data.item.type !== 'criteria' || !(r.cell.redo || r.hold)) return patch;
+    if (!r.hold) r.hold = { prev: Object.assign({}, ((r.grade || {}).criteria) || {}), prevTotal: r.cell.score, at: (r.grade || {}).gradedAt || '' };
+    patch.hold = true; return patch;
+  }
+  function critLine(cr) { return (M.data.criteria || []).map(function (c) { return esc(c.label) + ' ' + (cr[c.id] === undefined ? '—' : cr[c.id]) + '/' + c.max; }).join(' · '); }
+  function resubInner(r) {
+    var it = M.data.item, cur = ((r.grade || {}).criteria) || {}, h = r.hold, prev = h ? h.prev : cur, prevTotal = h ? h.prevTotal : r.cell.score;
+    var changed = h ? (M.data.criteria || []).filter(function (c) { return String(prev[c.id]) !== String(cur[c.id]); }).map(function (c) { return esc(c.label) + ' ' + (prev[c.id] === undefined ? '—' : prev[c.id]) + ' → ' + (cur[c.id] === undefined ? '—' : cur[c.id]); }) : [];
+    var at = h ? h.at : ((r.grade || {}).gradedAt || '');
+    return '<p class="pc-resub-last"><b>Last version got</b> ' + critLine(prev) + (prevTotal !== null && prevTotal !== undefined ? ' = <b>' + prevTotal + '/' + it.max + '</b>' : '') + (at ? ' <span class="pc-muted">(marked ' + esc(PC.fmtDate(at)) + ')</span>' : '') + '</p>' +
+      (changed.length ? '<p class="pc-resub-changed">Changed: ' + changed.join(', ') + '</p>' : '<p class="pc-small pc-muted">Change any criterion or comment below; the row stays here until you press Done.</p>') +
+      '<div class="pc-row pc-resub-btns">' + (!changed.length && r.cell.score !== null && r.cell.score !== undefined ? '<button type="button" class="pc-btn small" data-act="resubKeep" data-email="' + esc(r.email) + '">Keep ' + r.cell.score + '/' + it.max + '</button>' : '') +
+      '<button type="button" class="pc-btn small primary" data-act="resubDone" data-email="' + esc(r.email) + '"' + (r.cell.score === null || r.cell.score === undefined ? ' disabled title="Score every criterion first"' : '') + '>✓ Done — next →</button></div>';
+  }
+  function resubRefresh(el, r) {
+    var box = el.querySelector('.pc-resub'); if (!box) return;
+    var show = !!(r.cell.redo || r.hold); box.hidden = !show;
+    if (show && !box.contains(document.activeElement)) box.innerHTML = resubInner(r);   // updated in place, never while a button in it has focus
+  }
+  function waitIdle(email) {
+    return new Promise(function (resolve) { var t0 = Date.now(); (function w() { var q = Q[email], busy = q && (q.busy || q.next) || CT[email]; if (!busy || Date.now() - t0 > 30000) resolve(); else setTimeout(w, 150); })(); });
+  }
+  function finishResub(email, goNext) {
+    var r = rowOf(email); if (!r) return;
+    var btns = document.querySelectorAll('.pc-resub[data-email="' + cssEsc(email) + '"] button'); btns.forEach(function (b) { b.disabled = true; });
+    flushComments();
+    return waitIdle(email).then(function () {
+      if (FAILED[email]) { btns.forEach(function (b) { b.disabled = false; }); PC.toast('A change for ' + r.name + ' didn’t save. Retry it (top of the page) first.', 'error'); return; }
+      var q = Q[email] = Q[email] || { busy: false, next: null }; q.busy = true;   // PC.flushMarks and Refresh wait for this
+      msState(email, 'Saving…');
+      return PC.rpc('keepGradeVersion', { classId: cid(), itemKey: M.data.item.key, email: email, markedFp: r.viewFp }, { retry: true }).then(function (res) {
+        q.busy = false; r.grade = Object.assign(r.grade || {}, res.grade); delete r.hold; settle(r);
+        refreshRow(email); place(email); msState(email, 'Saved', 'ok');
+        PC.toast(r.name + ': filed under Graded.', 'ok');
+        if (goNext) goToNext(email);
+        pump(email);
+      }).catch(function (e) { q.busy = false; btns.forEach(function (b) { b.disabled = false; }); msState(email, 'Didn’t save', 'error'); PC.toast(e.message, 'error'); pump(email); });
+    });
+  }
+  function goToNext(from) {
+    var rows = M.data.rows.filter(function (x) { return x.email !== from && !(M.hideNot && x.group === 'none'); });
+    var next = rows.filter(function (x) { return x.group === 'redo'; })[0] || rows.filter(function (x) { return x.group === 'ready'; })[0];
+    if (!next) { if (M.focus) closeFocus(); PC.toast('Nothing else is waiting to be marked here.'); return; }
+    if (M.focus) return openFocus(next.email);
+    var el = document.querySelector('#pcMGroups .pc-mrow[data-email="' + cssEsc(next.email) + '"]');
+    if (el) { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); el.classList.add('is-jump'); setTimeout(function () { el.classList.remove('is-jump'); }, 2400); }
+  }
+  A.resubDone = function (el) { finishResub(el.dataset.email, true); };
+  A.resubKeep = function (el) { finishResub(el.dataset.email, true); };
+
+  // ---------------------------------------------------------------- Find a student (2026-11-09a; Macbeth's matching)
+  // Start-of-word matching on the name and the email's name part (never the school domain); accents, ʻokina and
+  // apostrophes ignored; "close matches" when nothing matches exactly; per-group "x of y match"; / and Enter.
+  var FOLD = { 'ß': 'ss', 'æ': 'ae', 'œ': 'oe', 'ø': 'o', 'ł': 'l', 'đ': 'd', 'ð': 'd', 'þ': 'th', 'ı': 'i' };
+  function fold(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[ßæœøłđðþı]/g, function (c) { return FOLD[c]; }).replace(/[\u02bb\u02bc\u2018\u2019\x27\x60\u00b4]/g, ''); }
+  function wordsOf(r) {
+    var local = String(r.email || '').split('@')[0];
+    return (fold(r.name) + ' ' + fold(local)).split(/[^a-z0-9]+/).filter(Boolean);
+  }
+  function near(a, b) {   // one letter typed wrong, missing, extra or swapped
+    if (Math.abs(a.length - b.length) > 1) return false;
+    var i = 0, j = 0, edits = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { i++; j++; continue; }
+      if (++edits > 1) return false;
+      if (a[i + 1] === b[j] && a[i] === b[j + 1] && a.length === b.length) { i += 2; j += 2; continue; }
+      if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+    }
+    return edits + (a.length - i) + (b.length - j) <= 1;
+  }
+  function matchRow(r, toks, close) {
+    var ws = wordsOf(r), joined = fold(r.name).replace(/[^a-z0-9]+/g, '');
+    return toks.every(function (t) {
+      if (ws.some(function (w) { return w.indexOf(t) === 0; }) || (toks.length === 1 && joined.indexOf(t) === 0)) return true;
+      return close && t.length >= 3 && ws.some(function (w) { return near(t, w.slice(0, t.length)) || near(t, w); });
+    });
+  }
+  function applySearch() {
+    if (!M.data || PC.state.view !== 'marking') return;
+    var q = fold(M.search || '').trim(), toks = q.split(/[^a-z0-9]+/).filter(Boolean), cnt = PC.byId('mSearchCount');
+    var hits = {}, close = false;
+    if (toks.length) {
+      M.data.rows.forEach(function (r) { if (matchRow(r, toks, false)) hits[r.email] = true; });
+      if (!Object.keys(hits).length) { close = true; M.data.rows.forEach(function (r) { if (matchRow(r, toks, true)) hits[r.email] = true; }); }
+    }
+    document.querySelectorAll('#pcMGroups .pc-mrow').forEach(function (el) { el.hidden = !!toks.length && !hits[el.dataset.email]; });
+    GROUPS.forEach(function (g) {
+      var sec = document.querySelector('#pcMGroups .pc-mgroup[data-group="' + g.k + '"]'); if (!sec) return;
+      var all = M.data.rows.filter(function (r) { return r.group === g.k; }), n = all.filter(function (r) { return hits[r.email]; }).length;
+      sec.querySelector('.pc-mgroup-count').textContent = toks.length ? n + ' of ' + all.length + ' match' : all.length;
+      sec.classList.toggle('is-searching', !!toks.length);
+    });
+    var total = Object.keys(hits).length;
+    if (cnt) cnt.textContent = toks.length ? (total ? (close ? 'No exact match · close matches: ' : '') + total + ' of ' + PC.plural(M.data.rows.length, 'student') : 'No student matches “' + (M.search || '').trim() + '”') : '';
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== '/' || M.focus || PC.state.view !== 'marking' || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    var sb = PC.byId('mSearch'); if (sb) { e.preventDefault(); sb.focus(); sb.select(); }
+  });
+
+  // ---------------------------------------------------------------- highlight comments (2026-11-09a)
+  function notesListHtml(r, field, text) {
+    var list = (r.notes || []).filter(function (n) { return n.field === field; });
+    var ed = NE && NE.email === r.email && NE.field === field ? NE : null;
+    if (!list.length && !ed) return '';
+    var lay = PC.notes.layout(text, list);
+    return '<ol class="pc-notes-list">' + lay.map(function (x) {
+      var n = x.note;
+      if (ed && ed.id === n.id) return '<li class="pc-note is-editing" data-n="' + x.num + '">' + noteEditorHtml(ed, n.q) + '</li>';
+      return '<li class="pc-note' + (x.gone ? ' is-gone' : '') + '" data-n="' + x.num + '"><span class="pc-note-num" aria-hidden="true">' + x.num + '</span><div><q>' + esc(n.q.length > 140 ? n.q.slice(0, 138) + '…' : n.q) + '</q>' + (x.gone ? ' <small class="pc-muted">(those words are no longer in the writing)</small>' : '') +
+        '<p>' + esc(n.note) + '</p><div class="pc-note-tools">' + (n.done ? '<span class="pc-note-done">✓ Student marked it done</span>' : '') +
+        '<button type="button" class="pc-linkbtn" data-act="noteEdit" data-email="' + esc(r.email) + '" data-field="' + esc(field) + '" data-id="' + esc(n.id) + '">Edit</button><button type="button" class="pc-linkbtn is-danger" data-act="noteDelete" data-email="' + esc(r.email) + '" data-field="' + esc(field) + '" data-id="' + esc(n.id) + '">Delete</button></div></div></li>';
+    }).join('') + (ed && !ed.id ? '<li class="pc-note is-editing">' + noteEditorHtml(ed, ed.q) + '</li>' : '') + '</ol>';
+  }
+  function noteEditorHtml(ed, q) {
+    return '<div class="pc-note-editor"><q>' + esc(q.length > 140 ? q.slice(0, 138) + '…' : q) + '</q><textarea class="pc-input pc-note-text" id="pcNoteText" rows="2" maxlength="2000" placeholder="e.g. Show this instead: what would the camera see?">' + esc(ed.text || '') + '</textarea>' +
+      '<div class="pc-row"><button type="button" class="pc-btn small primary" data-act="noteSave">Save note</button><button type="button" class="pc-btn small ghost" data-act="noteCancel">Cancel</button><span class="pc-small pc-muted">Ctrl+Enter saves</span></div></div>';
+  }
+  function canvasNote() { var s = (PC.T && PC.T.dash && PC.T.dash.settings) || {}; return !!(s.canvas && s.canvas.courseId); }
+  var NE = null, NE_BUSY = false;   // the note being written: {email, field, s, e, q, id?, text}
+  function noteRepaint(email, field) {
+    var r = rowOf(email); if (!r) return;
+    var text = String((((r.work || {}).f) || {})[field] || '');
+    var box = document.querySelector('.pc-mtext[data-note-field="' + cssEsc(field) + '"][data-email="' + cssEsc(email) + '"]');
+    var list = (r.notes || []).filter(function (n) { return n.field === field; });
+    if (box) box.innerHTML = list.length ? PC.notes.textHtml(text, list, PC.notes.pasteRanges(text, (r.stats || {})[field])) : PC.stats.highlightHtml(text, (r.stats || {})[field]);
+    var slot = document.querySelector('.pc-notes-slot[data-email="' + cssEsc(email) + '"][data-field="' + cssEsc(field) + '"]');
+    if (slot) slot.innerHTML = notesListHtml(r, field, text);
+    var ta = PC.byId('pcNoteText'); if (ta && NE && NE.email === email && NE.field === field) { ta.focus(); ta.oninput = function () { NE.text = this.value; }; }
+  }
+  var chip = null;
+  function hideChip() { if (chip) { chip.remove(); chip = null; } }
+  document.addEventListener('mouseup', function (e) {
+    if (PC.state.view !== 'marking' || !M.data || !M.data.notesOn) return;
+    if (e.target.closest && e.target.closest('.pc-note-chip')) return;
+    setTimeout(function () {
+      hideChip();
+      var sel = window.getSelection(); if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+      var rg = sel.getRangeAt(0), box = rg.commonAncestorContainer.nodeType === 1 ? rg.commonAncestorContainer : rg.commonAncestorContainer.parentNode;
+      box = box && box.closest ? box.closest('.pc-mtext[data-note-field]') : null; if (!box) return;
+      var s = PC.notes.offsetIn(box, rg.startContainer, rg.startOffset), en = PC.notes.offsetIn(box, rg.endContainer, rg.endOffset);
+      var r = rowOf(box.dataset.email), text = String((((r || {}).work || {}).f || {})[box.dataset.noteField] || '');
+      while (s < en && /\s/.test(text.charAt(s))) s++; while (en > s && /\s/.test(text.charAt(en - 1))) en--;
+      if (!r || en <= s) return;
+      var rect = rg.getBoundingClientRect();
+      chip = document.createElement('button'); chip.type = 'button'; chip.className = 'pc-note-chip'; chip.textContent = '💬 Comment';
+      chip.style.top = (window.scrollY + rect.top - 40) + 'px'; chip.style.left = (window.scrollX + rect.left + Math.min(rect.width, 240) / 2) + 'px';
+      chip.onclick = function () { hideChip(); NE = { email: r.email, field: box.dataset.noteField, s: s, e: en, q: text.slice(s, en), text: '' }; sel.removeAllRanges(); noteRepaint(r.email, NE.field); };
+      document.body.appendChild(chip);
+    }, 0);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.target && e.target.id === 'pcNoteText') {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); A.noteSave(); }
+      if (e.key === 'Escape') { e.stopPropagation(); A.noteCancel(); }
+    }
+  }, true);
+  A.noteCancel = function () { if (!NE) return; var x = NE; NE = null; noteRepaint(x.email, x.field); };
+  A.noteEdit = function (el) { var r = rowOf(el.dataset.email), n = ((r || {}).notes || []).filter(function (x) { return x.id === el.dataset.id; })[0]; if (!n) return; var old = NE; NE = { email: r.email, field: el.dataset.field, id: n.id, q: n.q, text: n.note }; if (old && (old.email !== NE.email || old.field !== NE.field)) noteRepaint(old.email, old.field); noteRepaint(r.email, el.dataset.field); };
+  A.noteSave = function () {
+    if (!NE || NE_BUSY) return;   // Ctrl+Enter twice saves once
+    var ta = PC.byId('pcNoteText'), text = ta ? ta.value.trim() : ''; if (!text) { PC.toast('Write the note first.', 'error'); return; }
+    var x = NE, r = rowOf(x.email); NE_BUSY = true;
+    var payload = { classId: cid(), itemKey: M.data.item.key, email: x.email, note: text };
+    if (x.id) payload.id = x.id; else { payload.field = x.field; payload.s = x.s; payload.e = x.e; payload.q = x.q; }
+    PC.rpc('saveDraftNote', payload, { retry: true }).then(function (res) {
+      NE_BUSY = false; r.notes = (r.notes || []).filter(function (n) { return n.id !== res.note.id; }).concat([res.note]);
+      if (NE === x) NE = null; noteRepaint(x.email, x.field); PC.toast('Note saved. The student sees it on their assignment page' + (canvasNote() ? ' once you push this score to Canvas.' : '.'), 'ok');
+    }).catch(function (e) { NE_BUSY = false; PC.toast(e.message, 'error'); });
+  };
+  A.noteDelete = function (el) {
+    var r = rowOf(el.dataset.email), id = el.dataset.id, field = el.dataset.field; if (!r || !confirm('Delete this note?')) return;
+    PC.rpc('deleteDraftNote', { classId: cid(), email: r.email, id: id }, { retry: true }).then(function () {
+      r.notes = (r.notes || []).filter(function (n) { return n.id !== id; }); noteRepaint(r.email, field);
+    }).catch(function (e) { PC.toast(e.message, 'error'); });
+  };
 
   // ---------------------------------------------------------------- navigation
   A.markBack = function () { closeFocus(); PC.flushMarks().then(function () { PC.go('dashboard'); }); };
@@ -519,7 +767,7 @@
     M.focus = { email: email, placeholder: document.createComment('focus') };
     row.parentNode.insertBefore(M.focus.placeholder, row);
     ov.innerHTML = '<div class="pc-focus-bar"><button type="button" class="pc-btn small" data-act="focusPrev">← Back</button><span class="pc-focus-title">' + esc(M.data.item.label) + '</span><span class="pc-focus-left" id="pcFocusLeft"></span><button type="button" class="pc-btn small primary" data-act="focusNext">Next to mark →</button><button type="button" class="pc-btn small ghost" data-act="focusClose">✕ Close focus</button></div><div class="pc-focus-body" id="pcFocusBody"></div>';
-    PC.byId('pcFocusBody').appendChild(row); ov.hidden = false; document.body.classList.add('pc-focus-grading');
+    PC.byId('pcFocusBody').appendChild(row); ov.hidden = false; ov.scrollTop = 0; document.body.classList.add('pc-focus-grading');
     M.focus.history = M.focus.history || [];
     updateFocusCount();
     var c = row.querySelector('.pc-band, .pc-crit-box, .pc-ex-box'); if (c) c.focus();
@@ -535,6 +783,7 @@
   A.focusClose = function () { closeFocus(); };
   A.focusNext = function () {
     if (!M.focus) return;
+    var held = rowOf(M.focus.email); if (held && held.hold && held.cell.score !== null && held.cell.score !== undefined) return finishResub(held.email, true);
     var order = M.data.rows.filter(function (r) { return !(M.hideNot && r.group === 'none'); });
     var cur = M.focus.email, idx = order.findIndex(function (r) { return r.email === cur; });
     for (var i = 1; i <= order.length; i++) {
@@ -558,6 +807,52 @@
     if (pending) { flushComments(); e.preventDefault(); e.returnValue = ''; return ''; }
   });
 
+  // ---------------------------------------------------------------- PC.notes: shared with the student's page
+  // The rendered text equals the writing character for character (note numbers are CSS ::after), so a selection's
+  // offsets are offsets into the writing. Notes follow their words when the student edits; words that are gone are listed.
+  PC.notes = {
+    anchor: function (text, n) {
+      text = String(text || ''); var q = String(n.q || ''); if (!q) return null;
+      if (text.slice(n.s, n.e) === q) return [n.s, n.e];
+      var best = null, bestScore = -1, i = text.indexOf(q);
+      while (i >= 0) {
+        var sc = 0, pre = String(n.pre || ''), suf = String(n.suf || ''), before = text.slice(Math.max(0, i - pre.length), i), after = text.slice(i + q.length, i + q.length + suf.length);
+        for (var k = 1; k <= pre.length && before.charAt(before.length - k) === pre.charAt(pre.length - k); k++) sc++;
+        for (var j = 0; j < suf.length && after.charAt(j) === suf.charAt(j); j++) sc++;
+        sc -= Math.abs(i - n.s) / 100000;
+        if (sc > bestScore) { bestScore = sc; best = [i, i + q.length]; }
+        i = text.indexOf(q, i + 1);
+      }
+      return best;
+    },
+    layout: function (text, notes) {
+      var placed = notes.map(function (n) { return { note: n, at: PC.notes.anchor(text, n) }; });
+      placed.sort(function (a, b) { var x = a.at ? a.at[0] : 1e12, y = b.at ? b.at[0] : 1e12; return x - y; });
+      return placed.map(function (p, i) { return { note: p.note, at: p.at, num: i + 1, gone: !p.at }; });
+    },
+    pasteRanges: function (text, s) {
+      var out = []; ((s || {}).pasted || []).forEach(function (p) { var t = String(p || '').trim(); if (t.length < 20) return; var i = text.indexOf(t); if (i >= 0) out.push([i, i + t.length]); });
+      return out;
+    },
+    /** The writing with pasted text and note highlights; each note's last piece carries its number (data-n). */
+    textHtml: function (text, notes, paste) {
+      text = String(text || ''); var lay = PC.notes.layout(text, notes).filter(function (x) { return x.at; }), cuts = { 0: 1 }; cuts[text.length] = 1;
+      (paste || []).forEach(function (p) { cuts[p[0]] = 1; cuts[p[1]] = 1; });
+      lay.forEach(function (x) { cuts[x.at[0]] = 1; cuts[x.at[1]] = 1; });
+      var pts = Object.keys(cuts).map(Number).filter(function (v) { return v >= 0 && v <= text.length; }).sort(function (a, b) { return a - b; }), out = '';
+      for (var i = 0; i < pts.length - 1; i++) {
+        var a = pts[i], b = pts[i + 1]; if (b <= a) continue;
+        var seg = PC.esc(text.slice(a, b)), pasted = (paste || []).some(function (p) { return p[0] <= a && p[1] >= b; });
+        var on = lay.filter(function (x) { return x.at[0] <= a && x.at[1] >= b; });
+        if (pasted) seg = '<mark class="pc-pasted" title="Pasted in">' + seg + '</mark>';
+        if (on.length) { var ends = on.filter(function (x) { return x.at[1] === b; }).map(function (x) { return x.num; }); seg = '<mark class="pc-note-hl' + (on.some(function (x) { return x.note.done; }) ? ' is-done' : '') + '" data-notes="' + on.map(function (x) { return x.num; }).join(',') + '"' + (ends.length ? ' data-n="' + ends.join(',') + '"' : '') + '>' + seg + '</mark>'; }
+        out += seg;
+      }
+      return out;
+    },
+    /** Offset of (node, off) in the box's text, counting only text nodes. */
+    offsetIn: function (box, node, off) { try { var r = document.createRange(); r.setStart(box, 0); r.setEnd(node, off); return r.toString().length; } catch (e) { return 0; } }
+  };
   window.__MB.Marking = 'ok';
 })();
 </script>

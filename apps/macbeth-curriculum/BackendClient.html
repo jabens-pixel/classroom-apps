@@ -92,6 +92,8 @@ window.addEventListener("error", function (event) {
   .canvas-date-grid .canvas-dt{display:flex;gap:8px;align-items:center}.canvas-date-grid .canvas-dt input[type=date]{flex:1.5 1 0;width:auto;min-width:0}.canvas-date-grid .canvas-dt input[type=time]{flex:1 1 0;width:auto;min-width:104px}.canvas-time-note{margin:-6px 0 12px}
   .lesson-link-slot{display:contents}.lesson-link-item{cursor:default;grid-column:1/-1}.lesson-link-icon{flex:0 0 auto;display:grid;place-items:center;width:34px;height:20px;border-radius:999px;background:#efe6ec;color:#6b4257;font-size:10px}.lesson-link-item.is-on .lesson-link-icon{background:#6b4257;color:#fff}.lesson-link-item .btn{flex:0 0 auto;font-size:12.5px;padding:5px 12px}.lesson-link-box{max-width:620px}.lesson-link-box .field input{width:100%;box-sizing:border-box}.lesson-link-help{margin:6px 0 12px;border:1px solid var(--line);border-radius:10px;background:#faf7f0;padding:9px 12px}.lesson-link-help summary{cursor:pointer}.lesson-link-help ol{margin:8px 0 6px;padding-left:20px}.lesson-link-help li{margin:0 0 5px}.lesson-link-actions{display:flex;gap:8px;flex-wrap:wrap}.lesson-link-msg.is-error{color:#8c1d17;font-weight:700}
   .response-box.disc-post-new{box-shadow:inset 4px 0 0 #4a5bb0;background:#f6f8ff}.disc-new-chip{background:#eef2ff;border-color:#a9b6e0;color:#2c3b7a;font-weight:800;margin:0 0 6px}
+  .grade-search-bar{position:sticky;top:var(--mb-topbar-h,58px);z-index:15;display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin:4px 0 14px;padding:9px 12px;background:#fffdf8;border:1px solid #ddd5c8;border-radius:12px;box-shadow:0 4px 14px rgba(40,30,20,.08)}.grade-search-label{font-size:12px;font-weight:850;text-transform:uppercase;letter-spacing:.05em;color:#5f5a50}.grade-search-field{position:relative;display:flex;flex:1 1 240px;max-width:440px;min-width:0}#gradeSearch{flex:1;min-width:0;padding:9px 34px 9px 12px;border:1px solid #cfc6b8;border-radius:9px;font:inherit;font-size:15px;background:#fff;color:#111827}#gradeSearch:focus{outline:2px solid #6f1d2c;outline-offset:1px;border-color:#6f1d2c}.grade-search-clear{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:26px;height:26px;border:0;border-radius:50%;background:#f1ece2;color:#4b5563;cursor:pointer;font-size:12px;line-height:26px;padding:0}.grade-search-clear:hover{background:#e6dfd3;color:#111827}.grade-search-count{font-size:13px;color:#4b5563}.grade-search-extra{display:flex;align-items:center;gap:8px;font-size:13px;color:#6b4d16}.grade-search-extra:empty{display:none}.grade-search-extra .btn{font-size:12px;padding:4px 10px}#app .batch-row.gs-hidden:not(.focus-mode){display:none!important}#app .batch-grade-group.gs-none .batch-group-list{display:none}#app .batch-grade-group.gs-none .batch-grade-group-head{background:#f7f5f0;border-left-color:#d8cfbf}#app .batch-grade-group.gs-none .batch-grade-group-head strong{color:#4b5563}.gs-group-match{margin-left:auto;font-size:12px;font-weight:750;color:#4b5563;white-space:nowrap}.batch-grade-group-head .gs-group-match + .batch-grade-group-count{margin-left:0}#app .batch-row{scroll-margin-top:calc(var(--mb-topbar-h,58px) + 76px)}.batch-row.jump-highlight{box-shadow:0 0 0 3px var(--gold)}body:has(.batch-row.focus-mode) .grade-search-bar{display:none}
+  .final-resub{border:1px solid #c9d1ef;background:#f4f6ff;border-radius:10px;padding:10px 12px;margin:0 0 10px;color:#1f2a55}.final-resub-lede{margin:0 0 8px;font-size:13.5px;line-height:1.5}.final-resub-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.final-resub-foot{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:4px 0 0}.final-resub-changes{flex:1 1 220px;font-size:13px;color:#2c3b7a}.final-resub-actions{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}.final-resub-actions .btn{font-size:13px;padding:7px 13px}.final-resub-actions .btn[hidden],.grade-search-clear[hidden]{display:none}
   `;
   document.head.appendChild(backendCss);
 
@@ -647,7 +649,7 @@ window.addEventListener("error", function (event) {
         role: data.role,
         status: data.accessStatus,
       };
-      backend.classes = data.classes || [];
+      backend.classes = data.classes || []; backend.deletedClasses = data.deletedClasses || [];
       backend.activeClassId =
         data.activeClassId ||
         safeLSGet("macbethActiveClass") ||
@@ -986,15 +988,15 @@ window.addEventListener("error", function (event) {
   manage = function () {
     if (!backend.enabled) return original.manage();
     if (!backend.classes.length)
-      return `<div class="sectionhead"><h2>Teacher Dashboard</h2></div><div class="backend-banner"><div><strong>${esc(backend.user.name)}</strong><br><small>Your teacher access is active. Create your first class to begin.</small></div></div>${createClassCard()}`;
+      return `<div class="sectionhead"><h2>Teacher Dashboard</h2></div><div class="backend-banner"><div><strong>${esc(backend.user.name)}</strong><br><small>Your teacher access is active. Create your first class to begin.</small></div></div>${createClassCard()}${deletedClassesButton_()}`;
     let dash = backend.dashboard;
     let klass = currentClass();
     let classSwitcher = `<div class="class-switch-row">${backend.classes
       .map(
         (c) =>
-          `<span class="class-pill-wrap"><button class="class-pill ${c.classId === backend.activeClassId ? "active" : ""}" data-classid="${c.classId}" title="${esc(c.className)}${c.period ? " · " + esc(c.period) : ""} · Code ${esc(c.joinCode)}">${esc(c.className)}${c.period ? `<span class="class-pill-period">${esc(c.period)}</span>` : ""}</button><button class="pill-icon-btn classEditBtn" data-classid="${c.classId}" title="Edit ${esc(c.className)}">✎</button><button class="pill-icon-btn classDeleteBtn" data-classid="${c.classId}" title="Delete ${esc(c.className)}">🗑</button></span>`,
+          `<span class="class-pill-wrap"><button class="class-pill ${c.classId === backend.activeClassId ? "active" : ""}" data-classid="${c.classId}" title="${esc(c.className)}${c.period ? " · " + esc(c.period) : ""} · Code ${esc(c.joinCode)}">${esc(c.className)}${c.period ? `<span class="class-pill-period">${esc(c.period)}</span>` : ""}</button><button class="pill-icon-btn classEditBtn" data-classid="${c.classId}" title="Edit ${esc(c.className)}">✎</button><button class="pill-icon-btn classDeleteBtn" data-classid="${c.classId}" title="Delete ${esc(c.className)}: hides it from you and your students; work and grades are kept and you can restore it">🗑</button></span>`,
       )
-      .join("")}<button class="btn" id="toggleNewClass">+ New Class</button>${canvasSwitcherButton_()}</div><div id="newClassPanel" class="hide">${createClassCard()}</div>`;
+      .join("")}<button class="btn" id="toggleNewClass">+ New Class</button>${deletedClassesButton_()}${canvasSwitcherButton_()}</div><div id="newClassPanel" class="hide">${createClassCard()}</div>`;
     if (!dash && backend.activeClassId)
       return `<div class="sectionhead"><h2>Teacher Dashboard</h2></div>${classSwitcher}<p class="toolbar-note">Loading this class…</p>`;
     // Release & Resources is the whole release schedule on one card, drawn with
@@ -1508,7 +1510,14 @@ window.addEventListener("error", function (event) {
     let rows = rowMoveHold_;
     rowMoveHold_ = null;
     (rows || []).forEach((row) => moveBatchRow_(row));
+    let later = afterClickQ_;
+    afterClickQ_ = [];
+    later.forEach((fn) => { try { fn(); } catch (e) { console.warn(e); } });
   }
+  // Anything that would shift the page under a click in progress (a panel that
+  // grows a line) waits for the click to finish, the same as a row move.
+  let afterClickQ_ = [];
+  function afterClick_(fn) { if (rowMoveHold_) afterClickQ_.push(fn); else fn(); }
   document.addEventListener("pointerdown", () => { rowMoveGen_++; if (!rowMoveHold_) rowMoveHold_ = []; }, true);
   // click runs every handler first; the timeout then moves the rows. A press
   // that never becomes a click (a drag, a text selection) lets go shortly after.
@@ -2005,6 +2014,7 @@ window.addEventListener("error", function (event) {
   // Splitting them across four passes would mean
   // reading it four times.
   function finalRowRank_(r) {
+    if (finalHeld_(r.email)) return -1;   // being re-marked: stays put until Done
     let active = ESSAY_CRITERIA.filter((c) => !r.criteria[c].excluded);
     if (!active.length) return 3;
     let t = r.finalTotal || {};
@@ -2035,6 +2045,8 @@ window.addEventListener("error", function (event) {
   }
   function finalRedoBadgeHtml_(r) {
     let t = (r && r.finalTotal) || {};
+    if (r && finalHeld_(r.email))
+      return `<span class="mini-chip batch-edited-badge batch-badge-needs" title="You are re-marking this resubmitted essay. It stays in Resubmitted until you press Done.">↻ RESUBMITTED — re-marking</span>`;
     if (!t.editedAfterGrading || !r.text) return "";
     if (!t.submitted) return `<span class="mini-chip" title="The final essay changed after grading, but the revised version has not been submitted yet.">✎ Revised draft — not resubmitted</span>`;
     return `<span class="mini-chip batch-edited-badge batch-badge-needs" title="This final essay was revised after you graded it and the revised version was submitted again.">↻ RESUBMITTED — needs regrade</span>`;
@@ -2072,17 +2084,19 @@ window.addEventListener("error", function (event) {
   }
   function finalStudentRowHtml_(r) {
     let focused = backend.focusEmail === r.email;
+    finalNoteWas_(r);
     return `<div class="item-grade-block batch-row final-row${focused ? " focus-mode" : ""}" data-email="${esc(r.email)}" data-grade-rank="${finalRowRank_(r)}" data-student-name="${esc(r.name || "")}">
       <h5>${esc(r.name)} ${finalSummaryHtml_(r)}${finalRedoBadgeHtml_(r)}</h5>
       <div class="focus-head"><span class="focus-left"></span><button type="button" class="btn focusPrevBtn" title="Back to the student you saw before this one">← Back</button><button type="button" class="btn focusNextBtn" title="The next student who has submitted and is not marked yet">Next to mark →</button><button type="button" class="btn primary focusCloseBtn" title="Back to the list (Esc)">✕ Close focus</button></div>
-      <div class="batch-work"><div class="focus-open-row"><button type="button" class="btn focusOpenBtn" data-email="${esc(r.email)}" title="Open this essay full-screen beside the rubric">⤢ Focused grading</button></div><div class="response-box final-essay-text">${r.text ? esc(r.text) : "<em>No essay assembled yet.</em>"}</div>${essayProcessSummaryHtml_(r.text, r.process, {words:r.words})}</div>
+      <div class="batch-work"><div class="focus-open-row"><button type="button" class="btn focusOpenBtn" data-email="${esc(r.email)}" title="Open this essay full-screen beside the rubric">⤢ Focused grading</button></div>${finalResubHtml_(r, "top")}<div class="response-box final-essay-text">${r.text ? esc(r.text) : "<em>No essay assembled yet.</em>"}</div>${essayProcessSummaryHtml_(r.text, r.process, {words:r.words})}</div>
       <div class="ai-fb-bar" data-email="${esc(r.email)}">${aiBarHtml_(r)}</div>
-      <div class="final-criteria-grid">${ESSAY_CRITERIA.map((c) => finalCriterionCardHtml_(r, c)).join("")}<div class="focus-foot"><span class="focus-left"></span><button type="button" class="btn focusPrevBtn">← Back</button><button type="button" class="btn primary focusNextBtn">Next to mark →</button></div></div>
+      <div class="final-criteria-grid">${ESSAY_CRITERIA.map((c) => finalCriterionCardHtml_(r, c)).join("")}${finalResubHtml_(r, "foot")}<div class="focus-foot"><span class="focus-left"></span><button type="button" class="btn focusPrevBtn">← Back</button><button type="button" class="btn primary focusNextBtn">Next to mark →</button></div></div>
     </div>`;
   }
   function applyFinalLocalUpdate_(email, crit, patch) {
     let r = getEssayRow_(email);
     if (!r || !r.criteria || !r.criteria[crit]) return;
+    if (finalIsResubmitted_(r) && !finalHeld_(email)) finalHold_(r);
     let rec = r.criteria[crit];
     if (patch.score !== undefined) { rec.teacherScore = patch.score; rec.score = patch.score; rec.pending = false; }
     if (patch.excluded !== undefined) rec.excluded = patch.excluded;
@@ -2098,7 +2112,9 @@ window.addEventListener("error", function (event) {
       r.finalTotal.earned = earned;
       r.finalTotal.possible = possible;
       r.finalTotal.teacherGradedDraft = !r.finalTotal.submitted && ESSAY_CRITERIA.some((c) => hasScore_(r.criteria[c].teacherScore));
-      r.finalTotal.editedAfterGrading = false;
+      // editedAfterGrading is left to the server's answer (saveFinalGradeItem_):
+      // a resubmitted essay stays flagged until every scored criterion has seen
+      // the new version, or you press Keep / Done.
     }
   }
   function updateFinalRowUI_(email) {
@@ -2107,7 +2123,8 @@ window.addEventListener("error", function (event) {
     let row = document.querySelector('.batch-row[data-email="' + email + '"]');
     if (!row) return;
     let h5 = row.querySelector("h5");
-    if (h5) h5.innerHTML = `${esc(r.name)} ${finalSummaryHtml_(r)}`;
+    if (h5) h5.innerHTML = `${esc(r.name)} ${finalSummaryHtml_(r)}${finalRedoBadgeHtml_(r)}`;
+    afterClick_(() => finalResubRefresh_(row, r));
     ESSAY_CRITERIA.forEach((c) => {
       let rec = r.criteria[c];
       row.querySelectorAll(".critManualScore").forEach((input) => {
@@ -2146,6 +2163,7 @@ window.addEventListener("error", function (event) {
     if (patch.excluded !== undefined) local.excluded = !!patch.excluded;
     if (patch.comment !== undefined) local.comment = patch.comment;
     applyFinalLocalUpdate_(email, crit, local);
+    afterClick_(() => finalRowChrome_(email));
     backend.finalSaveQ = backend.finalSaveQ || {};
     let key = email + "|" + crit;
     let q = backend.finalSaveQ[key] || (backend.finalSaveQ[key] = { running: null, again: false });
@@ -2166,10 +2184,19 @@ window.addEventListener("error", function (event) {
           seenFp: row.fp || "",
         });
         acceptEssayGradeSummary_(email, saved);
+        q.lastError = null;
+        // The server decides whether the essay still counts as redone.
+        let ft = saved && saved.gradeSummary && saved.gradeSummary.essay && saved.gradeSummary.essay.finalTotal;
+        let live = getEssayRow_(email);
+        if (ft && live && live.finalTotal) {
+          live.finalTotal.editedAfterGrading = ft.editedAfterGrading === true;
+          afterClick_(() => finalRowChrome_(email));
+        }
       } while (q.again);
     };
     q.running = run()
       .catch((e) => {
+        q.lastError = e;
         let r = getEssayRow_(email);
         alert("Could not save " + crit + (r && r.name ? " for " + r.name : "") + " — click the score again: " + e.message);
       })
@@ -2373,6 +2400,7 @@ window.addEventListener("error", function (event) {
       Array.from(document.querySelectorAll(".batch-row[data-email]")).find((el) => el.dataset.email === email);
     if (!row) { backend.focusEmail = ""; return; }
     row.classList.add("focus-mode");
+    if (row.classList.contains("gs-hidden")) gradeSearchSet_("");
     focusRefreshLeft_();
     let work = row.querySelector(".batch-work");
     let grid = row.querySelector(".final-criteria-grid");
@@ -2430,6 +2458,214 @@ window.addEventListener("error", function (event) {
     setFocus_(next);
   }
 
+  // ---- Re-marking a resubmitted final essay (2026-11-09a) -------------------
+  // A resubmitted essay already has four scores, so "a scored row moves to
+  // Graded immediately" sent it to Graded on the FIRST click, before the other
+  // criteria were looked at -- and since only that one criterion had seen the
+  // new version, a reload put it straight back in Resubmitted. Now the essay
+  // stays in Resubmitted while you work through the criteria, with what you have
+  // changed listed above and below them, until you press "Done — next →" (or
+  // "Keep …" when every score stands). Done records that you read this version
+  // for all four criteria (keepFinalEssayScores), files it under Graded and
+  // takes you to the next essay waiting for you. Held essays are remembered for
+  // the session, so a Refresh doesn't drop one you are halfway through.
+  backend.finalHeld = backend.finalHeld || {};
+  function finalHeldKey_(email) { return backend.activeClassId + "|" + String(email || "").toLowerCase(); }
+  function finalHeld_(email) { return email && backend.finalHeld ? backend.finalHeld[finalHeldKey_(email)] || null : null; }
+  function finalIsResubmitted_(r) {
+    let t = (r && r.finalTotal) || {};
+    return !!(t.editedAfterGrading && r.text && t.submitted);
+  }
+  function finalScoresOf_(r) {
+    let o = {};
+    ESSAY_CRITERIA.forEach((c) => {
+      let x = (r.criteria || {})[c] || {};
+      o[c] = { s: hasScore_(x.teacherScore) ? Number(x.teacherScore) : null, ex: !!x.excluded, cm: String(x.comment || "") };
+    });
+    return o;
+  }
+  function finalLastGradedAt_(r) {
+    let best = "";
+    ESSAY_CRITERIA.forEach((c) => { let g = String(((r.criteria || {})[c] || {}).gradedAt || ""); if (g > best) best = g; });
+    return best;
+  }
+  // What you had given the essay, recorded when the resubmitted essay is first
+  // shown, so "Changed:" compares against that even if the first thing you do
+  // is edit a comment.
+  backend.finalWas = backend.finalWas || {};
+  function finalNoteWas_(r) {
+    backend.finalWas = backend.finalWas || {};
+    backend.finalHeld = backend.finalHeld || {};
+    let key = finalHeldKey_(r.email);
+    if (finalIsResubmitted_(r) && !backend.finalHeld[key] && !backend.finalWas[key])
+      backend.finalWas[key] = { was: finalScoresOf_(r), gradedAt: finalLastGradedAt_(r) };
+  }
+  function finalHold_(r) {
+    let key = finalHeldKey_(r.email);
+    backend.finalHeld[key] = backend.finalWas[key] || { was: finalScoresOf_(r), gradedAt: finalLastGradedAt_(r) };
+  }
+  function finalRowChrome_(email) {
+    let rowEl = document.querySelector('#essayResponseList .batch-row[data-email="' + email + '"]');
+    let rr = getEssayRow_(email);
+    if (!rowEl || !rr || !rr.criteria) return;
+    let h5 = rowEl.querySelector("h5");
+    let want = `${esc(rr.name)} ${finalSummaryHtml_(rr)}${finalRedoBadgeHtml_(rr)}`;
+    if (h5 && h5.innerHTML !== want) h5.innerHTML = want;
+    finalResubRefresh_(rowEl, rr);
+  }
+  function finalTotalOf_(scores) {
+    let earned = 0, possible = 0;
+    ESSAY_CRITERIA.forEach((c) => {
+      let x = scores[c];
+      if (!x || x.ex) return;
+      possible += ESSAY_CRITERION_MAX;
+      if (x.s !== null) earned += x.s;
+    });
+    return { earned, possible };
+  }
+  function finalShort_(c) { return String(c).split(" ")[0]; }
+  function finalChanges_(r) {
+    let held = finalHeld_(r.email);
+    if (!held) return [];
+    let now = finalScoresOf_(r), out = [];
+    ESSAY_CRITERIA.forEach((c) => {
+      let a = held.was[c], b = now[c];
+      let fmt = (x) => (x.ex ? "excluded" : x.s === null ? "no score" : String(x.s));
+      if (fmt(a) !== fmt(b)) out.push(`${finalShort_(c)} ${fmt(a)} → ${fmt(b)}`);
+      else if (a.cm !== b.cm) out.push(`${finalShort_(c)} comment edited`);
+    });
+    return out;
+  }
+  function finalResubHtml_(r, where) {
+    let held = finalHeld_(r.email);
+    if (!held && !finalIsResubmitted_(r)) return "";
+    let snap = held || (backend.finalWas || {})[finalHeldKey_(r.email)];
+    let was = snap ? snap.was : finalScoresOf_(r);
+    let tot = finalTotalOf_(was);
+    let when = snap ? snap.gradedAt : finalLastGradedAt_(r);
+    let list = ESSAY_CRITERIA.filter((c) => !was[c].ex).map((c) => `${finalShort_(c)} ${was[c].s === null ? "—" : was[c].s}`).join(" · ");
+    let changes = finalChanges_(r);
+    let keepLabel = `Keep ${tot.earned}/${tot.possible}`;
+    let state = changes.length
+      ? `<span class="final-resub-changes"><strong>Changed:</strong> ${esc(changes.join(" · "))}</span>`
+      : `<span class="final-resub-changes">No changes yet. Change any criterion, or keep all four scores as they are.</span>`;
+    let actions = `<span class="final-resub-actions"><button type="button" class="btn finalKeepBtn" data-email="${esc(r.email)}" title="Every score stands for the new version. Files it under Graded and goes to the next essay." ${changes.length ? "hidden" : ""}>${esc(keepLabel)}</button><button type="button" class="btn primary finalDoneBtn" data-email="${esc(r.email)}" title="Finished re-marking: file it under Graded and go to the next essay waiting for you">✓ Done — next →</button></span>`;
+    if (where === "foot") return `<div class="final-resub final-resub-foot" data-email="${esc(r.email)}">${state}${actions}</div>`;
+    return `<div class="final-resub final-resub-top" data-email="${esc(r.email)}"><p class="final-resub-lede">↻ <strong>Resubmitted.</strong> You graded this${when ? " on " + esc(new Date(when).toLocaleDateString()) : ""}: ${esc(list)} = <strong>${tot.earned}/${tot.possible}</strong>. The student revised it and submitted it again. Change as many criteria as you need; it stays here until you press Done.</p><div class="final-resub-row">${state}${actions}</div></div>`;
+  }
+  // Updates the panels in place -- only the "Changed:" line and whether Keep
+  // shows. The buttons themselves are never replaced: a comment box saves when
+  // you click away from it, and that click is often on Done, which must still
+  // be there when the click lands.
+  function finalResubRefresh_(row, r) {
+    ["top", "foot"].forEach((where) => {
+      let el = row.querySelector(".final-resub-" + where);
+      let html = finalResubHtml_(r, where);
+      if (!html) { if (el) el.remove(); return; }
+      let tmp = document.createElement("div");
+      tmp.innerHTML = html;
+      let fresh = tmp.firstElementChild;
+      if (!el) {
+        let anchor = where === "top" ? row.querySelector(".final-essay-text") : row.querySelector(".final-criteria-grid > .focus-foot");
+        if (anchor) anchor.parentNode.insertBefore(fresh, anchor);
+        return;
+      }
+      let oldC = el.querySelector(".final-resub-changes"), newC = fresh.querySelector(".final-resub-changes");
+      if (oldC && newC && oldC.innerHTML !== newC.innerHTML) oldC.innerHTML = newC.innerHTML;
+      let oldK = el.querySelector(".finalKeepBtn"), newK = fresh.querySelector(".finalKeepBtn");
+      if (oldK && newK) {
+        if (oldK.hidden !== newK.hidden) oldK.hidden = newK.hidden;
+        if (oldK.textContent !== newK.textContent) oldK.textContent = newK.textContent;
+      }
+    });
+  }
+  function gradeToast_(text) {
+    let old = document.getElementById("gradeToast");
+    if (old) old.remove();
+    let t = document.createElement("div");
+    t.id = "gradeToast";
+    t.className = "save-toast";
+    t.setAttribute("role", "status");
+    t.textContent = text;
+    document.body.appendChild(t);
+    setTimeout(() => { if (t.isConnected) t.remove(); }, 3500);
+  }
+  async function finalDone_(email, btn) {
+    let r = getEssayRow_(email);
+    backend.finalDoneBusy = backend.finalDoneBusy || {};
+    if (!r || backend.finalDoneBusy[email]) return;
+    backend.finalDoneBusy[email] = true;
+    let classId = backend.activeClassId;
+    let buttons = Array.from(document.querySelectorAll(".finalDoneBtn,.finalKeepBtn")).filter((b) => b.dataset.email === email);
+    buttons.forEach((b) => { b.disabled = true; });
+    if (btn && btn.classList && btn.classList.contains("finalDoneBtn")) btn.textContent = "Saving…";
+    try {
+      // A comment or score still on its way goes first, so Done records the
+      // version you finished with.
+      let q = backend.finalSaveQ || {};
+      await Promise.allSettled(Object.keys(q).filter((k) => k.indexOf(email + "|") === 0).map((k) => q[k].running).filter(Boolean));
+      let failed = Object.keys(q).filter((k) => k.indexOf(email + "|") === 0 && q[k].lastError);
+      if (failed.length) {
+        alert("A score or comment for " + failed.map((k) => k.split("|")[1]).join(", ") + " didn't save. Click it again, then press Done.");
+        return;
+      }
+      let res = null;
+      try {
+        let pending = rpc("keepFinalEssayScores", { classId: classId, studentEmail: email, seenFp: r.fp || "" });
+        trackTeacherSave_(pending);   // a Refresh already on its way fetches again
+        res = await pending;
+      } catch (e) {
+        // Every score was cleared: nothing to keep, so just let it go.
+        if (!/no final-essay scores/i.test(String(e.message || e))) throw e;
+      }
+      if (res) acceptEssayGradeSummary_(email, res);
+      invalidateDashboardCache_();
+      if (backend.activeClassId !== classId) return;
+      delete backend.finalHeld[finalHeldKey_(email)];
+      delete backend.finalWas[finalHeldKey_(email)];
+      let fresh = getEssayRow_(email);
+      if (fresh && fresh.finalTotal) fresh.finalTotal.editedAfterGrading = false;
+      let row = document.querySelector('.batch-row[data-email="' + email + '"]');
+      if (row) updateFinalRowUI_(email);
+      finalGoNext_(email);
+    } catch (e) {
+      alert("Could not save that — try Done again: " + (e.message || e));
+    } finally {
+      backend.finalDoneBusy[email] = false;
+      Array.from(document.querySelectorAll(".finalDoneBtn,.finalKeepBtn")).filter((b) => b.dataset.email === email).forEach((b) => {
+        b.disabled = false;
+        if (b.classList.contains("finalDoneBtn")) b.textContent = "✓ Done — next →";
+      });
+    }
+  }
+  // The next essay waiting for you: another Resubmitted one first, then Ready
+  // to Grade, in list order -- among the students your search is showing when
+  // you have one. In focused grading it opens there; in the list it scrolls to
+  // it and outlines it for a moment.
+  function finalGoNext_(fromEmail) {
+    if (backend.focusEmail && document.querySelector(".batch-row.focus-mode")) {
+      stepFocus_(1);
+      if (backend.focusEmail === fromEmail) { setFocus_(""); gradeToast_("That was the last essay waiting on you."); }
+      return;
+    }
+    let rows = Array.from(document.querySelectorAll("#essayResponseList .batch-row[data-email]"));
+    let queue = rows.filter((el) => el.dataset.email !== fromEmail && needsMarking_(el.dataset.email));
+    let next = queue.find((el) => !el.classList.contains("gs-hidden")) || queue[0];
+    if (!next) { gradeToast_("✓ Filed under Graded. Nothing else is waiting on the Final Essay."); return; }
+    if (next.classList.contains("gs-hidden")) gradeSearchSet_("");
+    gradeToast_("✓ Filed under Graded. Next: " + (next.dataset.studentName || "the next essay") + ".");
+    next.scrollIntoView({ behavior: "smooth", block: "start" });
+    next.classList.add("jump-highlight");
+    setTimeout(() => next.classList.remove("jump-highlight"), 1800);
+  }
+  if (!backend.finalResubBound) {
+    backend.finalResubBound = true;
+    document.addEventListener("click", (e) => {
+      let b = e.target.closest ? e.target.closest(".finalDoneBtn,.finalKeepBtn") : null;
+      if (b && !b.disabled) finalDone_(b.dataset.email, b);
+    });
+  }
+
   if (!backend.aiListenersBound) {
     backend.aiListenersBound = true;
     // Keep focus in a comment box while a chip is clicked, so its blur-save and
@@ -2442,6 +2678,7 @@ window.addEventListener("error", function (event) {
       if (f) {
         if (f.classList.contains("focusOpenBtn")) { backend.focusHistory = []; backend.focusSeen = {}; return setFocus_(f.dataset.email); }
         if (f.classList.contains("focusCloseBtn")) return closeFocus_();
+        if (f.classList.contains("focusNextBtn") && finalHeld_(backend.focusEmail)) return finalDone_(backend.focusEmail, f);
         return stepFocus_(f.classList.contains("focusNextBtn") ? 1 : -1);
       }
       if (backend.focusEmail && e.target.closest && e.target.closest(".critScoreBtn,.critExcludeToggle")) setTimeout(focusRefreshLeft_, 0);
@@ -3544,6 +3781,41 @@ window.addEventListener("error", function (event) {
       }
     };
   }
+  // 2026-11-25: deleted classes are only hidden; this lists them and brings one back.
+  function deletedClassesButton_() {
+    let n = (backend.deletedClasses || []).length;
+    return n ? `<button class="btn" id="deletedClassesBtn" title="Classes you deleted. Their work and grades are kept.">Deleted classes (${n})</button>` : "";
+  }
+  function deletedClassesListHtml_(list) {
+    if (!list || !list.length) return `<p class="muted">No deleted classes.</p>`;
+    return `<ul style="list-style:none;margin:0 0 12px;padding:0">${list.map((c) => `<li style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid rgba(0,0,0,.12)"><span><strong>${esc(c.className)}</strong>${c.period ? " · " + esc(c.period) : ""}${c.deletedAt ? ` <small class="muted">· deleted ${esc(new Date(c.deletedAt).toLocaleDateString())}</small>` : ""}</span><button class="btn restoreClassBtn" data-classid="${esc(c.classId)}">Restore</button></li>`).join("")}</ul>`;
+  }
+  function openDeletedClasses() {
+    let root = document.getElementById("modalRoot");
+    let draw = () => {
+      root.innerHTML = `<div class="modal"><div class="modalbox"><h3>Deleted classes</h3><p class="muted">Restoring a class brings it back with all its students, work and grades.</p><div id="deletedClassesList">${deletedClassesListHtml_(backend.deletedClasses)}</div><p id="deletedClassesMsg" class="muted"></p><div class="row"><button class="btn" id="closeDeletedClasses">Close</button></div></div></div>`;
+      document.getElementById("closeDeletedClasses").onclick = () => (root.innerHTML = "");
+      root.querySelectorAll(".restoreClassBtn").forEach((btn) => {
+        btn.onclick = async () => {
+          btn.disabled = true;
+          try {
+            let r = await rpc("restoreClass", { classId: btn.dataset.classid });
+            backend.classes = r.classes || backend.classes;
+            backend.deletedClasses = r.deleted || [];
+            root.innerHTML = "";
+            backend.dashboard = null;
+            loadDashboard(r.classId);
+          } catch (e) {
+            btn.disabled = false;
+            let msg = document.getElementById("deletedClassesMsg");
+            if (msg) msg.textContent = e.message;
+          }
+        };
+      });
+    };
+    draw();
+    rpc("getDeletedClasses", {}).then((r) => { backend.deletedClasses = r.deleted || []; if (document.getElementById("deletedClassesList")) draw(); }).catch(() => {});
+  }
   function armDeleteButton(b) {
     b.textContent = "Confirm?";
     b.dataset.armed = "1";
@@ -3562,6 +3834,7 @@ window.addEventListener("error", function (event) {
     try {
       await rpc("archiveClass", { classId });
       backend.classes = backend.classes.filter((c) => c.classId !== classId);
+      rpc("getDeletedClasses", {}).then((r) => { backend.deletedClasses = r.deleted || []; render(); }).catch(() => {});
       delete backend.dashboardCache[classId];
       if (backend.activeClassId === classId) {
         let next = (backend.classes[0] || {}).classId || "";
@@ -4019,6 +4292,8 @@ window.addEventListener("error", function (event) {
         else armDeleteButton(b);
       };
     });
+    let deletedBtn = document.getElementById("deletedClassesBtn");
+    if (deletedBtn) deletedBtn.onclick = openDeletedClasses;
     let toggleNew = document.getElementById("toggleNewClass");
     if (toggleNew)
       toggleNew.onclick = () => {
@@ -4392,6 +4667,9 @@ window.addEventListener("error", function (event) {
         let email = ta.dataset.email, crit = ta.dataset.crit;
         let rec = (getEssayRow_(email) || { criteria: {} }).criteria[crit];
         if (!rec) return;
+        if (rec.comment === ta.value) return;   // nothing typed
+        let rr = getEssayRow_(email);
+        if (rr && finalIsResubmitted_(rr) && !finalHeld_(email)) finalHold_(rr);
         rec.comment = ta.value;
         saveFinalGradeItem_(email, crit, { score: rec.teacherScore, excluded: rec.excluded, comment: ta.value });
       };
@@ -4680,7 +4958,8 @@ window.addEventListener("error", function (event) {
         (c) =>
           `<div class="response-box"><strong>${c}</strong><br>Selected level: ${e.selfEval && e.selfEval[c] !== undefined ? Number(e.selfEval[c]) + 1 : "Not selected"}<p>${esc((e.selfComments || {})[c] || "No comment")}</p></div>`,
       )
-      .join("");
+      .join("") +
+      `<div class="response-box"><strong>Reflection</strong><p>${esc(String(e.reflection || "").trim() || "No reflection yet")}</p></div>`;
     let roster2 = (backend.dashboard && backend.dashboard.students) || [];
     let myIdx = roster2.findIndex((x) => x.email === r.student.email);
     let prevStu = myIdx > 0 ? roster2[myIdx - 1] : null;
@@ -4804,7 +5083,221 @@ window.addEventListener("error", function (event) {
     backend.ready = true;
     render();
   }
+  // ---- "Find a student" on every marking screen (2026-11-09a) ---------------
+  // Under the title of Grade Written Responses and Grade the Essay. It matches
+  // the START of a first name, last name or the email: "ma" finds Malia and
+  // Makoa but not Thomas; "kea ito" finds Hiʻilei Kealoha-Ito. Accents,
+  // apostrophes and the ʻokina are ignored (hiilei = Hiʻilei), and a hyphenated
+  // name counts as each part and as the whole. Only when nothing starts that
+  // way does it look inside names ("mann" finds Kuhlmann), and it says so.
+  // It never looks at the badges or the school's email domain -- that is what
+  // made a one-letter search match everybody in the older version of this box.
+  // The search stays while you move between scenes and essay steps, and is
+  // cleared on the dashboard. Esc clears it, "/" jumps to it, Enter goes to
+  // the first match.
+  backend.gradeSearch = backend.gradeSearch || "";
+  function gsFold_(t) {
+    return String(t || "").toLowerCase()
+      .replace(/\u0111/g, "d").replace(/\u00f8/g, "o").replace(/\u0142/g, "l").replace(/\u00e6/g, "ae")
+      .replace(/\u0153/g, "oe").replace(/\u00df/g, "ss").replace(/\u0131/g, "i").replace(/\u00fe/g, "th")
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/['‘’ʻʼ`´]/g, "");
+  }
+  function gsWords_(t) { return gsFold_(t).split(/[^a-z0-9]+/).filter(Boolean); }
+  function gsKeys_(name, email) {
+    let words = gsWords_(name);
+    let local = gsFold_(String(email || "").split("@")[0]);
+    let localWords = local.split(/[^a-z0-9]+/).filter(Boolean).concat((local.match(/[a-z]+|[0-9]+/g) || []));
+    return { words: words.concat([words.join("")]).concat(localWords).concat([local.replace(/[^a-z0-9]/g, "")]), text: words.join(" ") + " " + local };
+  }
+  function gsTokens_(q) { return gsWords_(q); }
+  // 2 = every word starts a name part; 1 = found inside a name; 0 = no match.
+  function gsScore_(keys, tokens) {
+    if (!tokens.length) return 2;
+    if (tokens.every((t) => keys.words.some((w) => w.indexOf(t) === 0))) return 2;
+    if (tokens.every((t) => t.length >= 2 && keys.text.indexOf(t) !== -1)) return 1;
+    return 0;
+  }
+  function gsMatchList_(people, q) {
+    let tokens = gsTokens_(q);
+    let scored = people.map((p) => gsScore_(gsKeys_(p.name, p.email), tokens));
+    let best = scored.some((x) => x === 2) ? 2 : scored.some((x) => x === 1) ? 1 : 0;
+    return { level: best, hit: scored.map((x) => !!tokens.length && best > 0 && x === best) };
+  }
+  function gsScreenRows_() {
+    return Array.from(document.querySelectorAll("#batchResponseList .batch-row[data-email], #essayResponseList .batch-row[data-email]"));
+  }
+  // Everyone on this screen, including students the "Hide students who haven't
+  // submitted" box left out, so a search can say where a missing name went.
+  function gsAllPeople_() {
+    let rows = state.view === "batchGrade" ? getBatchResponses_() : state.view === "essayGrade" ? getEssayRows_() : null;
+    return (rows || []).map((r) => ({ name: r.name || "", email: r.email || "" }));
+  }
+  function gsSetText_(el, text) { if (el && el.textContent !== text) el.textContent = text; }
+  function gradeSearchApply_() {
+    let box = document.getElementById("gradeSearch");
+    if (!box) return;
+    if (box.value !== backend.gradeSearch && document.activeElement !== box) box.value = backend.gradeSearch;
+    let q = backend.gradeSearch.trim();
+    let rows = gsScreenRows_();
+    let people = rows.map((el) => ({ name: el.dataset.studentName || "", email: el.dataset.email || "" }));
+    let m = gsMatchList_(people, q);
+    let shown = 0;
+    rows.forEach((el, i) => {
+      let hide = !!q && !m.hit[i];
+      if (el.classList.contains("gs-hidden") !== hide) el.classList.toggle("gs-hidden", hide);
+      if (!hide) shown++;
+    });
+    document.querySelectorAll("#batchResponseList .batch-grade-group, #essayResponseList .batch-grade-group").forEach((g) => {
+      let total = g.querySelectorAll(".batch-row[data-email]").length;
+      let vis = g.querySelectorAll(".batch-row[data-email]:not(.gs-hidden)").length;
+      let none = !!q && vis === 0;
+      if (g.classList.contains("gs-none") !== none) g.classList.toggle("gs-none", none);
+      let head = g.querySelector(".batch-grade-group-head");
+      let tag = g.querySelector(".gs-group-match");
+      if (q && head) {
+        if (!tag) { tag = document.createElement("span"); tag.className = "gs-group-match"; let c = head.querySelector(".batch-grade-group-count"); head.insertBefore(tag, c || null); }
+        gsSetText_(tag, vis ? vis + " of " + total + " match" : "no match here");
+      } else if (tag) tag.remove();
+    });
+    let count = document.getElementById("gradeSearchCount");
+    let extra = document.getElementById("gradeSearchExtra");
+    let msg = "", more = "";
+    if (!q) msg = rows.length ? rows.length + " students" : "";
+    else if (shown) msg = shown + " of " + rows.length + " students" + (m.level === 1 ? " · close matches (nobody's name starts with that)" : "");
+    else msg = "No student matches “" + q + "”";
+    // Someone the hide-unsubmitted box left out?
+    let all = gsAllPeople_();
+    if (q && all.length > rows.length) {
+      let onScreen = {};
+      people.forEach((p) => (onScreen[String(p.email).toLowerCase()] = true));
+      let offScreen = all.filter((p) => !onScreen[String(p.email).toLowerCase()]);
+      let mm = gsMatchList_(offScreen, q);
+      let n = mm.hit.filter(Boolean).length;
+      if (n && mm.level >= m.level) more = n + " more " + (n === 1 ? "match is" : "match are") + " hidden because they haven't submitted.";
+    }
+    gsSetText_(count, msg);
+    if (extra) {
+      let want = more ? "1" : "";
+      if (extra.dataset.on !== want) {
+        extra.dataset.on = want;
+        extra.innerHTML = more ? `<span></span><button type="button" class="btn gs-show-hidden">Show them</button>` : "";
+      }
+      if (more) gsSetText_(extra.querySelector("span"), more);
+    }
+    let clear = document.getElementById("gradeSearchClear");
+    if (clear && clear.hidden !== !q) clear.hidden = !q;
+  }
+  function gradeSearchSet_(value) {
+    backend.gradeSearch = String(value || "");
+    let box = document.getElementById("gradeSearch");
+    if (box && box.value !== backend.gradeSearch) box.value = backend.gradeSearch;
+    gradeSearchApply_();
+  }
+  function gsTopbarVar_() {
+    let tb = document.querySelector(".topbar");
+    let h = (tb ? Math.round(tb.getBoundingClientRect().height) : 58) + "px";
+    if (document.documentElement.style.getPropertyValue("--mb-topbar-h") !== h) document.documentElement.style.setProperty("--mb-topbar-h", h);
+  }
+  function gradeSearchInsert_() {
+    let head = document.querySelector("#app .grade-screen-head");
+    let onMarking = (state.view === "batchGrade" || state.view === "essayGrade") && head;
+    if (!onMarking) return;
+    gsTopbarVar_();
+    if (!document.getElementById("gradeSearch")) {
+      head.insertAdjacentHTML("afterend", `<div class="grade-search-bar" role="search"><label class="grade-search-label" for="gradeSearch">Find a student</label><span class="grade-search-field"><input type="text" id="gradeSearch" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="First or last name, or email" value="${esc(backend.gradeSearch)}" aria-describedby="gradeSearchCount"><button type="button" id="gradeSearchClear" class="grade-search-clear" title="Clear the search (Esc)" aria-label="Clear the search" ${backend.gradeSearch ? "" : "hidden"}>✕</button></span><span id="gradeSearchCount" class="grade-search-count" aria-live="polite"></span><span id="gradeSearchExtra" class="grade-search-extra"></span></div>`);
+    }
+    gradeSearchApply_();
+  }
+  function gradeSearchFirst_() {
+    let first = gsScreenRows_().find((el) => !el.classList.contains("gs-hidden"));
+    if (!first) return;
+    first.scrollIntoView({ behavior: "smooth", block: "start" });
+    first.classList.add("jump-highlight");
+    setTimeout(() => first.classList.remove("jump-highlight"), 1600);
+  }
+  if (!backend.gradeSearchBound) {
+    backend.gradeSearchBound = true;
+    document.addEventListener("input", (e) => {
+      if (e.target && e.target.id === "gradeSearch") { backend.gradeSearch = e.target.value; gradeSearchApply_(); }
+    });
+    document.addEventListener("keydown", (e) => {
+      let t = e.target;
+      if (t && t.id === "gradeSearch") {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); gradeSearchSet_(""); }
+        else if (e.key === "Enter") { e.preventDefault(); gradeSearchFirst_(); }
+        return;
+      }
+      // "/" jumps to the search box, unless you are typing somewhere.
+      if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && document.getElementById("gradeSearch")) {
+        let tag = t && t.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (t && t.isContentEditable)) return;
+        if (document.querySelector(".batch-row.focus-mode")) return;
+        e.preventDefault();
+        document.getElementById("gradeSearch").focus();
+      }
+    });
+    document.addEventListener("click", (e) => {
+      let b = e.target.closest ? e.target.closest("#gradeSearchClear,.gs-show-hidden") : null;
+      if (!b) return;
+      if (b.id === "gradeSearchClear") { gradeSearchSet_(""); let box = document.getElementById("gradeSearch"); if (box) box.focus(); return; }
+      // Show the students "Hide students who haven't submitted" was hiding.
+      backend.batchHideUnsubmitted = false;
+      if (state.view === "batchGrade") refreshBatchView_(); else refreshEssayView_();
+      let cb = document.getElementById("hideUnsubmittedEssay") || document.getElementById("hideUnsubmitted");
+      if (cb) cb.checked = false;
+    });
+    // The lists repaint on their own (a refresh, a row filed under Graded), so
+    // the search is re-applied after any change to them. Every write it makes
+    // checks first, so it never sets off another round by itself.
+    let gsTimer = null;
+    try {
+      new MutationObserver(() => {
+        clearTimeout(gsTimer);
+        gsTimer = setTimeout(() => { try { gradeSearchInsert_(); } catch (err) { console.warn("grade search", err); } }, 50);
+      }).observe(document.getElementById("app"), { childList: true, subtree: true });
+    } catch (e) {}
+    // Keep the bar just under the dark top bar, whatever its height.
+    gsTopbarVar_();
+    window.addEventListener("resize", gsTopbarVar_);
+    const renderBeforeSearch_ = render;
+    render = function () {
+      if (state.view !== "batchGrade" && state.view !== "essayGrade") backend.gradeSearch = "";
+      let out = renderBeforeSearch_.apply(this, arguments);
+      try { gradeSearchInsert_(); } catch (err) { console.warn("grade search", err); }
+      return out;
+    };
+    backend.__gradeSearch = { fold: gsFold_, match: gsMatchList_, set: gradeSearchSet_ };
+  }
 })();
 
 __MB.BackendClient = 'ok';
+</script>
+
+<script>
+// 2026-11-18 (the 2026-11-12 cross-app rule, from Podcast Studio): the "Find a student" bar no longer follows you
+// down the grading screen, where it covered the work being marked. Once it has scrolled away, "⌕ Find" (bottom
+// right) takes you back up to it; "/" still jumps there too.
+(function () {
+  if (document.getElementById("gsFindStyles")) return;
+  var st = document.createElement("style"); st.id = "gsFindStyles";
+  st.textContent = ".grade-search-bar{position:static!important;top:auto!important}" +
+    ".gs-find-btn{position:fixed;right:170px;bottom:18px;z-index:800;padding:10px 16px;border:1px solid #cfc6b8;border-radius:999px;background:#fffdf8;color:#1f2937;font:inherit;font-size:14px;font-weight:800;box-shadow:0 6px 18px rgba(20,30,60,.22);cursor:pointer}" +
+    ".gs-find-btn:hover,.gs-find-btn:focus-visible{background:#23345f;color:#fff;border-color:#23345f}.gs-find-btn[hidden]{display:none}" +
+    "@media (max-width:640px){.gs-find-btn{right:auto;left:14px}}@media print{.gs-find-btn{display:none}}";
+  document.head.appendChild(st);
+  var b = document.createElement("button"); b.type = "button"; b.id = "gsFindBtn"; b.className = "gs-find-btn"; b.hidden = true;
+  b.textContent = "⌕ Find"; b.title = "Find a student (or press /)"; b.setAttribute("aria-label", "Find a student");
+  b.onclick = function () { var box = document.getElementById("gradeSearch"); if (!box) return; box.scrollIntoView({ block: "center" }); box.focus(); if (box.select) box.select(); };
+  document.body.appendChild(b);
+  function update() {
+    var box = document.getElementById("gradeSearch"), bar = box && box.closest(".grade-search-bar");
+    var focus = !!document.querySelector(".batch-row.focus-mode");
+    b.hidden = !(bar && !focus && bar.getBoundingClientRect().bottom < 0);
+  }
+  window.addEventListener("scroll", update, { passive: true });
+  document.addEventListener("click", function () { setTimeout(update, 60); });
+  setInterval(update, 1500);
+})();
 </script>

@@ -5,7 +5,8 @@
 //   PC_PARTS        "Anatomy of a podcast" glossary (original wording)
 //   PC_UNIT         three weeks; each week holds activities in order
 //   PC_RUBRICS      a 7 / 6 / 5 / 4 / 0 rubric for every assignment the teacher scores (one per activity id)
-//   PC_FINAL_RUBRIC the Final Episode rubric -- the teacher's own wording (7 / 6 / 5 / 4 / 0 per criterion)
+//   PC_FINAL_RUBRIC the Final Episode rubric -- the teacher's own wording (7 / 6 / 5 / 4 / 0 per criterion), plus
+//                   Core Character: on time, out of 3 (filled in by the app, 2026-11-19b)
 //
 // Activity forms
 //   lesson      reading/watching, not scored, nothing to turn in   (sections[])
@@ -178,7 +179,14 @@ var PC_FINAL_RUBRIC = [
     { score: 6, text: 'Delivery is clear and expressive. Tone and pacing generally fit the content. Sound is mostly clear with minimal distractions.' },
     { score: 5, text: 'Delivery is uneven or lacks energy. Tone or pacing sometimes distracts from content. Audio or effects may be inconsistent or poorly balanced.' },
     { score: 4, text: 'Delivery is unclear, monotone, or rushed. Audio quality or technical issues make the podcast difficult to follow.' },
-    { score: 0, text: 'No evidence of delivery: there is no recording, or it cannot be heard.' } ] }
+    { score: 0, text: 'No evidence of delivery: there is no recording, or it cannot be heard.' } ] },
+  // Core Character (2026-11-19b, out of 3). The app fills it in from when the episode was FIRST turned in compared with
+  // its due date (Grading.js pcOnTimeFill_); the teacher can change it on any student. Students don't score it themselves.
+  { id: 'ontime', label: 'Core Character – Completed Work on the Due Date', max: 3, auto: 'onTime', selfAssess: false, bands: [
+    { score: 3, text: 'Turned in on or before the due date.' },
+    { score: 2, text: 'Turned in up to 2 days after the due date.' },
+    { score: 1, text: 'Turned in more than 2 days after the due date.' },
+    { score: 0, text: 'Not turned in.' } ] }
 ];
 // Scores entered before 2026-10-26a were out of these maxima (Complete / Partly / Incomplete). They
 // are rescaled to 7 once (pcRescaleOldScores_ in Grading.js) and snapped to the nearest band.
@@ -265,8 +273,8 @@ var PC_UNIT = [
       { id: 'concept', form: 'fields', icon: '💡', title: 'Show Concept', points: 7, rubric: 'concept',
         prompt: 'Decide what your show is. Be specific: “a podcast about sports” is a topic; “a podcast where two benchwarmers rank the weirdest rules in high school sports” is a show.',
         fields: [
-          { id: 'name', kind: 'short', label: 'Show name', required: true },
-          { id: 'tagline', kind: 'short', label: 'Tagline', hint: 'One line under the name: “A podcast about…”' },
+          { id: 'name', kind: 'short', look: 'title', label: 'Show name', required: true },
+          { id: 'tagline', kind: 'short', look: 'tagline', label: 'Tagline', hint: 'One line under the name: “A podcast about…”' },
           { id: 'niche', kind: 'long', label: 'The niche', hint: 'What is your show about, exactly? Why does it interest you?', rows: 3 },
           { id: 'audience', kind: 'short', label: 'Who is it for?' },
           { id: 'tone', kind: 'short', label: 'Tone in three words', hint: 'e.g. curious, funny, honest' },
@@ -424,23 +432,26 @@ var PC_UNIT = [
       { id: 'cover', form: 'fields', icon: '🎨', title: 'Cover Art', points: 7, rubric: 'cover',
         prompt: 'Use the built-in cover maker below or design your own square cover in Canva. Download your cover as a PNG, upload it into your Canva episode, and keep the show name readable at thumbnail size.',
         fields: [
-          { id: 'coverTitle', kind: 'short', label: 'Cover title', hint: 'Used by the built-in cover maker. Leave blank to use your show name.' },
-          { id: 'coverSubtitle', kind: 'short', label: 'Cover tagline', hint: 'A short line that helps listeners understand your show.' },
+          { id: 'coverTitle', kind: 'short', look: 'title', label: 'Cover title', hint: 'Used by the built-in cover maker. Leave blank to use your show name.' },
+          { id: 'coverSubtitle', kind: 'short', look: 'tagline', label: 'Cover tagline', hint: 'A short line that helps listeners understand your show.' },
           { id: 'link', kind: 'link', label: 'Canva view-only link to your cover art', required: true, canva: true },
           { id: 'choices', kind: 'rows', label: 'Three design choices', hint: 'Color, font, image, layout: what you chose and why it fits your show.', min: 3, cols: [{ id: 'choice', label: 'Choice', ph: 'Dark blue + neon' }, { id: 'why', label: 'Why it fits my show', w: 'lg' }] }
         ] },
       { id: 'episode', form: 'fields', icon: '🎧', title: 'Final Episode', criteria: true,
-        prompt: 'Turn in your finished episode: the Canva view-only link, the title and your show notes. Expectation: an 8-minute solo podcast; a longer episode for a crew, with meaningful contributions from everyone. Include a meaningful second voice and credit it. Crews: everyone turns in the same link, with their own show notes.',
+        prompt: 'Turn in your finished episode: say whether it is audio or video, paste its Canva view-only link, and add the title and your show notes. Expectation: an 8-minute solo podcast; a longer episode for a crew, with meaningful contributions from everyone. Include a meaningful second voice and credit it. Crews: everyone turns in the same link, with their own show notes.',
         fields: [
+          { id: 'medium', kind: 'choice', label: 'Is your episode audio or video?', options: ['Audio podcast', 'Video podcast'] },
           { id: 'link', kind: 'link', label: 'Canva view-only link to your episode', required: true, canva: true },
-          { id: 'title', kind: 'short', label: 'Episode title', required: true },
-          { id: 'length', kind: 'short', label: 'Length', hint: 'Minutes:seconds, e.g. 8:00. Solo: 8 minutes. Crews: longer than 8 minutes.' },
+          { id: 'title', kind: 'short', look: 'title', label: 'Episode title', required: true },
+          { id: 'length', kind: 'short', look: 'mini', label: 'Length', hint: 'Minutes:seconds, e.g. 8:00. Solo: 8 minutes. Crews: longer than 8 minutes.' },
           { id: 'notes', kind: 'long', label: 'Show notes', hint: '2–4 sentences a listener reads before pressing play, plus guests.', rows: 4 },
           { id: 'voicecheck', kind: 'long', label: 'Where can we hear the other voice?', hint: 'Give the timestamp, who is speaking, what their contribution adds, and confirm permission to use the recording.', rows: 3 },
           { id: 'credits', kind: 'long', label: 'Credits and sources', hint: 'Crew and what each person did, guests, music and where it came from, research sources.', rows: 4 }
         ] },
-      { id: 'party', form: 'discussion', icon: '🎉', title: 'Listening Party', points: 7, rubric: 'party',
-        prompt: 'Post your episode’s title, a one-sentence teaser, and your Canva view-only link. Then listen to TWO classmates’ episodes and reply to each: one “glow” (a part of the podcast that worked, named with the term from Anatomy of a Podcast, and when it happens) and one “grow”.', },
+      // listening: true = the page shows the listening list compiled from Final Episode, Show Concept and Cover Art,
+      // and gives each student one episode to listen to (or watch) first. See pcPartyFor_ in Unit.js.
+      { id: 'party', form: 'discussion', icon: '🎉', title: 'Listening Party', points: 7, rubric: 'party', listening: true,
+        prompt: 'Post your episode’s title, a one-sentence teaser, and your Canva view-only link. Then listen to or watch TWO classmates’ episodes from the listening list below, starting with the one marked “Listen first”, and reply to each: one “glow” (a part of the podcast that worked, named with the term from Anatomy of a Podcast, and when it happens) and one “grow”.', },
       { id: 'reflect', form: 'fields', icon: '↩', title: 'Producer’s Reflection', points: 7, rubric: 'reflect',
         prompt: 'Look back at the process you designed in Week 2. Be honest: the point is what you learned about making things.',
         fields: [

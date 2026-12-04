@@ -14,7 +14,7 @@
 // Student, Teacher, Marking, PodcastTheme (last). (Read aloud was removed in 2026-10-26a.)
 // ============================================================================
 
-var PC_APP_VERSION = '2026-11-06a';
+var PC_APP_VERSION = '2026-11-25d';
 var PC_DB_PROP = 'PODCAST_STUDIO_DB_ID';
 var PC_LIVE_VERSION_PROP = 'PODCAST_STUDIO_LIVE_VERSION';
 var PC_DEMO_DOMAIN = 'demo.podcaststudio.local';
@@ -29,17 +29,25 @@ var PC_SHEETS = {
   Enroll:      ['ClassId', 'Email', 'Name', 'JoinedAt', 'Active'],
   // One row per student per week per item (logs, plans, scripts, links). Draft = latest typing;
   // Sub = the copy the student turned in (what the teacher grades).
-  Work:        ['ClassId', 'Email', 'Week', 'Kind', 'UpdatedAt', 'SubmittedAt', 'SubFp', 'DataJson', 'DataJson2', 'DataJson3', 'SubJson', 'SubJson2', 'SubJson3'],
+  // FirstSubmittedAt (2026-11-19b): the first turn-in, kept when work is turned in again (Core Character: on time).
+  Work:        ['ClassId', 'Email', 'Week', 'Kind', 'UpdatedAt', 'SubmittedAt', 'SubFp', 'DataJson', 'DataJson2', 'DataJson3', 'SubJson', 'SubJson2', 'SubJson3', 'FirstSubmittedAt'],
   // One row per student per quiz. Score/SubmittedAt = the best counted try; AttemptsJson = every finished try.
   Quiz:        ['ClassId', 'Email', 'Week', 'AnswersJson', 'Score', 'Max', 'StartedAt', 'SubmittedAt', 'UpdatedAt', 'ActId', 'AttemptsJson', 'CurrentTry', 'ExtraTries'],
   Discuss:     ['PostId', 'ClassId', 'Week', 'Email', 'Name', 'ParentId', 'Text', 'CreatedAt', 'EditedAt', 'ClientId', 'ActId'],
   // ScaleV '7' = scored on the 7 / 6 / 5 / 4 / 0 rubrics (2026-10-26a); blank = from before (rescaled once).
-  Grades:      ['ClassId', 'Email', 'ItemKey', 'Score', 'Excluded', 'Comment', 'GradedBy', 'GradedAt', 'MarkedFp', 'CanvasPostedScore', 'CanvasCommentFp', 'CriteriaJson', 'ScaleV'],
+  // AutoJson (2026-11-19b): rubric rows the app filled in itself, e.g. {ontime: {v, first, due, est}}. A row the teacher set isn't in it.
+  Grades:      ['ClassId', 'Email', 'ItemKey', 'Score', 'Excluded', 'Comment', 'GradedBy', 'GradedAt', 'MarkedFp', 'CanvasPostedScore', 'CanvasCommentFp', 'CriteriaJson', 'ScaleV', 'AutoJson'],
   // Every score the 2026-10-26a rescale changed, before and after (nothing is lost).
   GradeChanges:['ClassId', 'Email', 'ItemKey', 'OldScore', 'NewScore', 'OldCriteriaJson', 'NewCriteriaJson', 'ChangedAt', 'Reason'],
   WritingStats:['ClassId', 'Email', 'ItemKey', 'StatsJson', 'UpdatedAt'],
   Resume:      ['ClassId', 'Email', 'RouteJson', 'UpdatedAt'],
-  WorkBackups: ['ClassId', 'Email', 'Week', 'Kind', 'SavedAt', 'Reason', 'Chars', 'DataJson', 'DataJson2', 'DataJson3']
+  WorkBackups: ['ClassId', 'Email', 'Week', 'Kind', 'SavedAt', 'Reason', 'Chars', 'DataJson', 'DataJson2', 'DataJson3'],
+  // Highlight comments (2026-11-09a): one row per note on a student's writing box. Offsets + the words + 40 characters
+  // either side re-anchor the note when the student edits. Never deleted (Deleted = true).
+  // Listening Party covers (2026-11-17a): one row per student, the cover image they uploaded on Cover Art, cropped to a
+  // square in the browser and stored as a small JPEG data URL (chunked like the work). Never part of the graded work.
+  Covers:      ['ClassId', 'Email', 'UpdatedAt', 'Img', 'Img2', 'Img3'],
+  Notes:       ['NoteId', 'ClassId', 'Email', 'ItemKey', 'Field', 'Start', 'End', 'Quote', 'Pre', 'Suf', 'Note', 'CreatedAt', 'UpdatedAt', 'DoneAt', 'Deleted', 'By']
 };
 
 
@@ -121,7 +129,7 @@ function setupPodcastStudio() {
 // SHEET HELPERS (header-driven; rows found with TextFinder; one setValues per write)
 // ============================================================================
 
-var PC_X_ = { ss: null, sheets: {}, headers: {}, users: null, classes: null, scriptLocked: false };
+var PC_X_ = { ss: null, sheets: {}, headers: {}, users: null, classes: null, scriptLocked: false, actor: '' };
 
 function pcDb_() {
   if (PC_X_.ss) return PC_X_.ss;
@@ -140,22 +148,27 @@ function pcSheet_(name) {
     try { sh = ss.insertSheet(name); }
     catch (e) { sh = ss.getSheetByName(name); if (!sh) throw e; }   // another call made it a moment ago
   }
+  var have;
   if (sh.getLastColumn() < 1) {
     sh.getRange(1, 1, 1, headers.length).setValues([headers]);
     sh.setFrozenRows(1);
+    have = headers.slice();
   } else {
     // New columns are appended at the END; nothing is ever reordered.
     var last = Math.max(1, sh.getLastColumn());
-    var have = sh.getRange(1, 1, 1, last).getValues()[0].map(function (h) { return String(h || '').trim(); });
+    have = sh.getRange(1, 1, 1, last).getValues()[0].map(function (h) { return String(h || '').trim(); });
     var missing = headers.filter(function (h) { return have.indexOf(h) < 0; });
     if (missing.length) {
       var start = have.length; while (start > 0 && !have[start - 1]) start--;
       if (sh.getMaxColumns() < start + missing.length) sh.insertColumnsAfter(sh.getMaxColumns(), start + missing.length - sh.getMaxColumns());
       sh.getRange(1, start + 1, 1, missing.length).setValues([missing]);
+      have = have.slice(0, start).concat(missing);
     }
   }
   PC_X_.sheets[name] = sh;
-  delete PC_X_.headers[name];
+  // 2026-11-10b (saving speed, Lit Circles 2026-11-05a): this read IS the header row, so keep it and
+  // pcHeaders_ doesn't read it a second time in the same call.
+  PC_X_.headers[name] = have;
   return sh;
 }
 function pcHeaders_(sh) {
@@ -166,9 +179,12 @@ function pcHeaders_(sh) {
 function pcCol_(sh, h) { return pcHeaders_(sh).indexOf(h) + 1; }
 /** Row numbers whose `header` cell equals `value` (TextFinder: a big tab is never downloaded to find one student). */
 function pcFindRowNums_(sh, header, value) {
-  var col = pcCol_(sh, header), last = sh.getLastRow();
-  if (!col || last < 2 || value === '' || value == null) return [];
-  return sh.getRange(2, col, last - 1, 1).createTextFinder(String(value)).matchEntireCell(true).matchCase(false).findAll()
+  var col = pcCol_(sh, header);
+  if (!col || value === '' || value == null) return [];
+  // 2026-11-10b: one search of the whole tab, keeping only hits in this column below the header
+  // (it used to ask for the row count first: one more trip to Google for every lookup).
+  return sh.createTextFinder(String(value)).matchEntireCell(true).matchCase(false).findAll()
+    .filter(function (c) { return c.getColumn() === col && c.getRow() >= 2; })
     .map(function (c) { return c.getRow(); }).sort(function (a, b) { return a - b; });
 }
 function pcReadRows_(sh, nums) {
@@ -261,11 +277,29 @@ function pcFindOne_(sheetName, findHeader, keys) {
 }
 
 // ---------- locks ----------
-// The app runs as its owner, so getUserLock() is ONE lock for the whole class: best-effort only.
-function pcUserLock_(fn) {
-  var lock = null, held = false;
-  try { lock = LockService.getUserLock(); held = lock.tryLock(6000); } catch (e) { held = false; }
-  try { return fn(); } finally { if (held) { try { lock.releaseLock(); } catch (e2) {} } }
+// The app runs as its owner, so getUserLock() is ONE lock for the whole class: every student would wait
+// for every other. 2026-11-09a (Lit Circles 2026-11-05a port): a lock PER STUDENT -- a marker in the script
+// cache keyed by the student's email (put, read back to confirm, wait up to 6 s, then go ahead as before:
+// every write re-checks its row first). One student's own tabs still take turns; different students never wait.
+function pcUserLock_(fn, email) {
+  var who = pcNorm_(email || PC_X_.actor || ''), cache = null;
+  if (!who) { try { who = pcSessionEmail_(); } catch (e) { who = ''; } }
+  if (who) { try { cache = CacheService.getScriptCache(); } catch (e) { cache = null; } }
+  if (!cache) {
+    var lock = null, held0 = false;
+    try { lock = LockService.getUserLock(); held0 = lock.tryLock(6000); } catch (e) { held0 = false; }
+    try { return fn(); } finally { if (held0) { try { SpreadsheetApp.flush(); } catch (e3) {} try { lock.releaseLock(); } catch (e2) {} } }
+  }
+  var key = 'pclk:' + who, token = Utilities.getUuid(), held = false, until = Date.now() + 6000;
+  while (true) {
+    var cur = null; try { cur = cache.get(key); } catch (e) { break; }
+    if (!cur) { try { cache.put(key, token, 30); held = cache.get(key) === token; } catch (e) { held = false; } if (held) break; }
+    if (Date.now() >= until) break;   // busy for 6 s: go ahead (each write re-checks the row first)
+    Utilities.sleep(120 + Math.floor(Math.random() * 120));
+  }
+  try { return fn(); } finally {
+    if (held) { try { SpreadsheetApp.flush(); } catch (e3) {} try { if (cache.get(key) === token) cache.remove(key); } catch (e2) {} }
+  }
 }
 /** Short critical section around one shared row's re-read + write. Re-entrant. */
 function pcRowCritical_(fn) {
@@ -401,13 +435,19 @@ function pcActing_(classId, as, write) {
     var enrolled = pcEnrollment_(classId, session);
     var teaches = role !== 'student' && (role === 'admin' || pcNorm_(klass.TeacherEmail) === session);
     if (!enrolled && !teaches) throw new Error('You are not in this class. Join it with the class code from your teacher.');
-    return { email: session, name: enrolled ? (pcCellText_(enrolled.Name) || pcNameFromEmail_(session)) : pcNameFromEmail_(session), klass: klass, self: true, teacherSelf: !enrolled && teaches };
+    // Closed to new work (Closing.js, 2026-11-12): an enrolled student's pages are read-only; every write
+    // but keepWorkCopy ('keep': unsaved typing goes to the backups) is refused. Teachers are never closed out.
+    var closed = !!enrolled && !teaches && pcClosed_(klass);
+    if (closed && write && write !== 'keep') throw new Error(PC_CLOSED_MSG);
+    PC_X_.actor = session;
+    return { email: session, name: enrolled ? (pcCellText_(enrolled.Name) || pcNameFromEmail_(session)) : pcNameFromEmail_(session), klass: klass, self: true, teacherSelf: !enrolled && teaches, readOnly: closed, closed: closed };
   }
   var t = pcRoleOf_(session);
   if (t === 'student' || (t !== 'admin' && pcNorm_(klass.TeacherEmail) !== session)) throw new Error('You are signed in as ' + session + ', so you can only open that account’s work.');
   var en = pcEnrollment_(classId, target);
   if (!en) throw new Error('That student is not in this class.');
   if (write && !pcIsDemo_(target)) throw new Error(PC_TEACHER_VIEW_MSG);
+  PC_X_.actor = target;
   return { email: target, name: pcCellText_(en.Name) || pcNameFromEmail_(target), klass: klass, self: false, demo: pcIsDemo_(target), readOnly: !pcIsDemo_(target) };
 }
 
@@ -418,13 +458,13 @@ function pcActing_(classId, as, write) {
 function pcClasses_() { if (!PC_X_.classes) PC_X_.classes = pcAllRows_(pcSheet_('Classes')); return PC_X_.classes; }
 function pcClass_(id) { return pcClasses_().filter(function (c) { return String(c.ClassId) === String(id); }).pop() || null; }
 function pcDefaultSettings_() {
-  return { release: {}, due: {}, unlock: {}, noGrade: {}, canva: {}, canvas: { courseId: '', courseName: '', assignmentGroupId: '', assignmentGroupName: '', assignments: {} } };
+  return { release: {}, due: {}, unlock: {}, lock: {}, noGrade: {}, canva: {}, canvas: { courseId: '', courseName: '', assignmentGroupId: '', assignmentGroupName: '', assignments: {} } };
 }
 function pcSettingsOf_(klass) {
   var raw = pcParse_(klass && klass.SettingsJson, null);
   if (klass && klass.SettingsJson && !raw) return { _unreadable: true };
   var s = Object.assign(pcDefaultSettings_(), raw || {});
-  ['release', 'due', 'unlock', 'noGrade'].forEach(function (k) { if (!s[k] || typeof s[k] !== 'object') s[k] = {}; });
+  ['release', 'due', 'unlock', 'lock', 'noGrade'].forEach(function (k) { if (!s[k] || typeof s[k] !== 'object') s[k] = {}; });
   s.canvas = Object.assign(pcDefaultSettings_().canvas, s.canvas || {});
   s.canvas.assignments = s.canvas.assignments || {};
   ['weekModules', 'itemModules'].forEach(function (k) { if (!s.canvas[k] || typeof s.canvas[k] !== 'object') s.canvas[k] = {}; });
@@ -502,6 +542,31 @@ function renameClass(payload) {
   PC_X_.classes = null;
   return { ok: true, classes: pcTeacherClasses_(ctx.teacher) };
 }
+// 2026-11-25: Delete class = hide it (Active false) from the teacher's and the students' class lists. Every student's
+// work, grade and Canvas link stays in the sheet, and Restore brings the class back exactly as it was.
+function deleteClass(payload) {
+  payload = payload || {}; var ctx = pcTeacherClass_(String(payload.classId || ''));
+  pcWithLock_(function () { pcUpsert_('Classes', 'ClassId', { ClassId: ctx.klass.ClassId }, { Active: false, UpdatedAt: new Date() }); });
+  PC_X_.classes = null;
+  return { ok: true, classes: pcTeacherClasses_(ctx.teacher), deleted: pcDeletedClasses_(ctx.teacher) };
+}
+function getDeletedClasses() {
+  var t = pcRequireTeacher_();
+  return { ok: true, deleted: pcDeletedClasses_(t) };
+}
+function restoreClass(payload) {
+  payload = payload || {}; var t = pcRequireTeacher_(), k = pcClass_(String(payload.classId || ''));
+  if (!k) throw new Error('Class not found.');
+  if (!t.isAdmin && pcNorm_(k.TeacherEmail) !== t.email) throw new Error('You do not manage this class.');
+  pcWithLock_(function () { pcUpsert_('Classes', 'ClassId', { ClassId: k.ClassId }, { Active: true, UpdatedAt: new Date() }); });
+  PC_X_.classes = null;
+  return { ok: true, classId: String(k.ClassId), classes: pcTeacherClasses_(t), deleted: pcDeletedClasses_(t) };
+}
+function pcDeletedClasses_(t) {
+  return pcClasses_().filter(function (c) { return !pcTruthy_(c.Active) && String(c.ClassId) && (t.isAdmin || pcNorm_(c.TeacherEmail) === t.email); }).map(function (c) {
+    var o = pcPublicClass_(c, true); o.deletedAt = pcIso_(c.UpdatedAt); return o;
+  });
+}
 function pcTeacherClasses_(t) {
   return pcClasses_().filter(function (c) { return pcTruthy_(c.Active) && (t.isAdmin || pcNorm_(c.TeacherEmail) === t.email); }).map(function (c) {
     return pcPublicClass_(c, true);
@@ -531,7 +596,7 @@ function joinClass(payload) {
     var en = pcEnrollment_(k.ClassId, email);
     if (!en) pcAppend_(pcSheet_('Enroll'), { ClassId: k.ClassId, Email: email, Name: name, JoinedAt: new Date(), Active: true });
     else if (!pcCellText_(en.Name).trim()) pcUpsert_('Enroll', 'Email', { ClassId: k.ClassId, Email: email }, function (r) { return r && !pcCellText_(r.Name).trim() ? { Name: name } : null; });   // added by email: their own name now
-  });
+   }, email);
   PC_X_.enroll = null;
   return { ok: true, classId: String(k.ClassId), classes: pcStudentClasses_(email) };
 }
@@ -664,7 +729,7 @@ function getBootstrap() {
   var unnamed = pcUnnamedClasses_(email);
   if (unnamed.length) { var g = pcGuessName_(email); out.needsName = true; out.addedTo = unnamed; out.suggestFirst = g.first; out.suggestLast = g.last; }
   if (role !== 'student') {
-    out.classes = pcTeacherClasses_({ email: email, isAdmin: role === 'admin' });
+    out.classes = pcTeacherClasses_({ email: email, isAdmin: role === 'admin' }); out.deletedClasses = pcDeletedClasses_({ email: email, isAdmin: role === 'admin' });
     out.lastClassId = pcTeacherLastClass_(email);
     out.defaultClassId = pcBusiestClass_(out.classes);
     out.lmsHub = typeof lmsHubEnabled_ === 'function' ? lmsHubEnabled_() : false;
@@ -743,7 +808,7 @@ function restoreWorkBackup() {
 // checkFiles: proves every file in the project is the one this release shipped.
 // ============================================================================
 
-var FILE_FINGERPRINTS = {"Index":{"chars":15283,"md5":"ab85a53c11655191c27b0d5a889e6484","loose":"6f195032d2652d4c0322f8b6b143356c"},"Marking":{"chars":48069,"md5":"ca601c616bbf1ab183a764186c751536","loose":"cdba3fc3cc3825e807d65d62f33a8169"},"PodcastTheme":{"chars":977962,"md5":"c46043f6d1cff5105be5ba9bf7d674a4","loose":"38abed66388a11c8090d4b9a654fda36"},"SaveGuard":{"chars":13505,"md5":"28fcb7d3734aaf929988ad44ecdb7deb","loose":"cbf1ca9b378ab33f79b696aeb048ac8d"},"Student":{"chars":100262,"md5":"0e3f1a31bbe4f4aa9e90309c3ffce952","loose":"d2a3b753fec6989e5c1196ed31e839a6"},"Teacher":{"chars":66316,"md5":"81aa5fc364900c11fa8db30bee3aa263","loose":"774fa114688477acd419dba232cbfea4"},"WritingStats":{"chars":5075,"md5":"204ca2e52966b59319a8d88f4d66373a","loose":"b1ffb94ec4014918688ca9d78a498a09"}};
+var FILE_FINGERPRINTS = {"Index":{"chars":16980,"md5":"d0c4f2e6e90d4fec6cc64e6c3ddeb39a","loose":"1cbca0ecfb33620249bc03bd5fb6c8e8"},"Marking":{"chars":74884,"md5":"a428d9aa942fcda75562c1fde9301028","loose":"beedba1a5a8cd45fe44ef14c256daa56"},"PodcastTheme":{"chars":1002338,"md5":"9671bf846315d632d5ab6dd604ffbabe","loose":"af56e27e9115109634364f172f0f1cab"},"SaveGuard":{"chars":13505,"md5":"28fcb7d3734aaf929988ad44ecdb7deb","loose":"cbf1ca9b378ab33f79b696aeb048ac8d"},"ShareWindow":{"chars":12086,"md5":"44c8e74824388fdb7fd3d0481888c7fa","loose":"e38e1dcb3fd1f354c1399268d1e9d149"},"Student":{"chars":126304,"md5":"168faa2c617e6e72ab40811e2f754895","loose":"f74a98a800f8ed55ef7fbe8bf528d64c"},"Teacher":{"chars":87282,"md5":"ed0544065006aea8f81755d30ce1f0b0","loose":"041c72f9d99f0501fbffcea40cf02313"},"WritingStats":{"chars":5075,"md5":"204ca2e52966b59319a8d88f4d66373a","loose":"b1ffb94ec4014918688ca9d78a498a09"}};
 function checkFiles() {
   var lines = [];
   Object.keys(FILE_FINGERPRINTS).forEach(function (name) {

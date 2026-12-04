@@ -1,6 +1,7 @@
 <!-- ======================================================================
      Literature Circles — Pictures in the Reader's Journal (2026-10-20d)
      Rides along after BackendClient (LC_INCLUDE_WITH in Code.js).
+     Up to 16 pictures in one journal (2026-11-10a; it was 8).
 
      Students add pictures to their journal three ways: upload a file (a saved
      internet picture, or a photo of a paper drawing), paste a copied picture
@@ -88,7 +89,7 @@ window.__MB.JournalPictures = 'loading';
   var W = window;
   if (W.LC_JPICS) { W.__MB.JournalPictures = 'ok'; return; }
   if (typeof W.render !== 'function' || typeof W.callServer !== 'function') { W.__MB.JournalPictures = 'error: Index.html did not load first'; return; }
-  var JP = W.LC_JPICS = { cache: {}, loading: {}, pending: [], gone: {}, range: null, maxImages: 8, maxSide: 1600 };
+  var JP = W.LC_JPICS = { cache: {}, loading: {}, pending: [], gone: {}, range: null, maxImages: 16, maxSide: 1600 }; // 2026-11-10a: up to 16 pictures in one journal (was 8)
   var ID_RE = /^[A-Za-z0-9_-]{6,128}$/;
 
   function me() { return String((W.state && W.state.email) || '').toLowerCase(); }

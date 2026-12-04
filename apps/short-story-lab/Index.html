@@ -741,7 +741,7 @@ body.role-student .sidebar-footer-art p{font-size:17px!important;line-height:1.4
 body.role-student .library-page-card .tile{min-height:240px!important}
 body.role-student .library-page-card .tile img{height:132px!important}.library-page-card .tile::after{height:132px!important}.library-page-card .tile .tileeq{top:98px!important}
 body.role-student .home-shelf-grid .tile img{object-fit:cover!important}
-body.role-student .home-shelf-grid .tile[data-story="interlopers"] img,body.role-student .home-shelf-grid .tile[data-story="sound_of_thunder"] img,body.role-student .home-shelf-grid .tile[data-story="wild_dog"] img,body.role-student .home-shelf-grid .tile[data-story="eraser_tattoo"] img,body.role-student .home-shelf-grid .tile[data-story="marigolds"] img,body.role-student .home-shelf-grid .tile[data-story="showdown"] img,body.role-student .home-shelf-grid .tile[data-story="sniper"] img,body.role-student .home-shelf-grid .tile[data-story="misery"] img{filter:none!important}
+body.role-student .home-shelf-grid .tile[data-story="interlopers"] img,body.role-student .home-shelf-grid .tile[data-story="sound_of_thunder"] img,body.role-student .home-shelf-grid .tile[data-story="wild_dog"] img,body.role-student .home-shelf-grid .tile[data-story="music_room"] img,body.role-student .home-shelf-grid .tile[data-story="marigolds"] img,body.role-student .home-shelf-grid .tile[data-story="showdown"] img,body.role-student .home-shelf-grid .tile[data-story="sniper"] img,body.role-student .home-shelf-grid .tile[data-story="misery"] img{filter:none!important}
 body.role-student .showcase-copy{padding:5px 0}
 body.role-student .showcase-copy p{background:rgba(5,24,37,.34);display:inline-block;padding:7px 9px;border-radius:4px;backdrop-filter:blur(1px)}
 body.role-student .story-banner-focus{display:inline-block;background:rgba(5,24,37,.45);padding:5px 8px;border-radius:4px}
@@ -1698,7 +1698,7 @@ That night the bloodhound seemed to recognize a new bond between himself and man
 <div data-story-text="veldt">
 PASTE STORY TEXT HERE
 </div>
-  <div data-story-text="eraser_tattoo">
+  <div data-story-text="music_room">
 PASTE STORY TEXT HERE
 </div>
   <div data-story-text="marigolds">
@@ -1915,6 +1915,7 @@ window.SHORTSTORY_APP_VERSION = <?!= JSON.stringify(appVersion) ?>;
 <?!= include_('AppLogic'); ?>
 <?!= include_('WritingWorkshop'); ?>
 <?!= include_('BackendClient'); ?>
+<?!= include_('ClosedGuard'); ?>
 <script>
 /* Startup self-check. Each included file stamps window.__MB when it starts and
    again when it finishes, so if one of them is missing, misnamed, or holds the

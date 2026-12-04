@@ -1,6 +1,6 @@
 /**
  * SchEnglish Bell Ringers — built-in library
- * Build 2026.10.27.1 · 150 bell ringers
+ * Build 2026.11.17.1 · 160 bell ringers
  *
  * Six strands, five bell ringers each, for every grade 9–12:
  *   Paragraph Surgery     fix a weak paragraph by rewriting it better
@@ -19,6 +19,11 @@
  *   Podcast Craft         podcast-unit skills: interview questions, a
  *                         two-person partner interview, cold opens,
  *                         writing for the ear, the 30-second pitch
+ *
+ * And, for grades 11 and 12, the same five in each bank:
+ *   Book Critique         book-review skills: summary vs. judgment,
+ *                         criteria, evidence for a claim, a balanced
+ *                         verdict, a hook without spoilers
  *
  * REPLACE the entire contents of your BellRingerLibrary file with this file.
  * Bell ringers already assigned to classes are stored in the backend sheet
@@ -3715,6 +3720,272 @@ const BELL_RINGER_LIBRARY = [
     "gradeLabel": "Grade 12",
     "testStyle": "",
     "learningPoint": "A pitch is a promise in miniature. Producers say yes to an idea they can picture: a specific audience, a clear format, and one example episode, not a topic that is “about everything.” If you can’t say it in thirty seconds, the idea isn’t focused yet."
+  },
+  {
+    "id": "g11-crit-summary",
+    "title": "Book Critique: Summary Is Not a Review",
+    "category": "Book Critique",
+    "preview": "Sort summary from judgment, then turn a plot recap into a real critique.",
+    "prompt": "A WEAK REVIEW OF AN INVENTED NOVEL, THE LANTERN KEEPER\n(1) The Lantern Keeper is about a girl named Mira who lives in a lighthouse with her grandfather. (2) One night a ship crashes on the rocks and she rescues a boy named Tavi. (3) They become friends and try to find out who wrecked the ship. (4) Then her grandfather gets sick and she has to keep the light going by herself. (5) The ending was really good. (6) I liked it a lot and you should read it.",
+    "directions": "LEARNING POINT\nA summary tells what happens. A review judges how well the book does it. Readers of a review want a clear verdict, the reasons for it, and just enough plot to follow those reasons. Summary should be the smallest part of a review, never the whole thing.\n\nYOUR TASK\n1. Label each numbered sentence S (summary) or J (judgment). Then explain in one sentence why sentences 5 and 6 are weak judgments.\n2. Rewrite the review in 5–7 sentences. Keep no more than TWO sentences of summary. Add a clear verdict on the book and two specific reasons for it. You may invent details about The Lantern Keeper (pacing, characters, setting, the mystery) to support your verdict.\n\nBelow your writing, write one line that begins “Critic’s note:” and name the sentence in your rewrite that does the most judging, and what it judges.",
+    "responseType": "writing",
+    "assessmentType": "rubric5",
+    "pointsPossible": 5,
+    "teacherNote": "Book review skill builder. Sentences 1–4 are summary; 5 and 6 are judgments with no reasons (“really good”, “liked it”). Look for: accurate labels; no more than two summary sentences in the rewrite; a clear verdict; two specific reasons that judge craft (pacing, character, setting, mystery), not just plot.",
+    "skill": "Summary vs. evaluation",
+    "tags": [
+      "book critique",
+      "book review",
+      "critique",
+      "summary vs. evaluation",
+      "verdict",
+      "claims"
+    ],
+    "duration": "10 min",
+    "grade": 11,
+    "gradeLabel": "Grade 11",
+    "testStyle": "",
+    "learningPoint": "A summary tells what happens. A review judges how well the book does it. Readers of a review want a clear verdict, the reasons for it, and just enough plot to follow those reasons. Summary should be the smallest part of a review, never the whole thing."
+  },
+  {
+    "id": "g11-crit-criteria",
+    "title": "Book Critique: Set Your Criteria",
+    "category": "Book Critique",
+    "preview": "Decide what makes a book in this genre good, then measure your book against it.",
+    "prompt": "WHAT A CRITIC ASKS FIRST\nBefore deciding whether a book is good, a critic decides what “good” means for that kind of book. A mystery, a memoir, a fantasy epic, and a novel in verse each succeed in different ways.\n\nSOME POSSIBLE CRITERIA\n• Characters who feel real and change\n• A plot that builds tension and pays it off\n• A world or setting you can picture\n• A distinctive voice or style\n• Pacing that fits the story\n• Ideas or themes that stay with you\n• Dialogue that sounds like real people",
+    "directions": "LEARNING POINT\nCriteria are the standards you judge by. Strong critics name them up front and choose the ones that fit the genre, so readers can see the verdict is fair and not just a personal mood. A thriller is judged on suspense; it is not marked down for having no poetry.\n\nYOUR TASK\nFor the book you are reviewing (or, if you haven’t chosen one yet, the last book you finished):\n1. Name the book, its author, and its genre.\n2. Choose THREE criteria that matter most for this genre (from the list or your own). For each, write one sentence explaining why it matters for this kind of book.\n3. Score the book on each criterion out of 5, and give one specific reason from the book for each score.\n\nBelow your writing, write one line that begins “Critic’s note:” and name the criterion your book meets best, and the one it struggles with most.",
+    "responseType": "writing",
+    "assessmentType": "rubric5",
+    "pointsPossible": 5,
+    "teacherNote": "Book review skill builder. Look for: title, author, genre; three criteria that fit the genre, each justified; a score and a specific, book-based reason for each. Gemini cannot check details of the student’s book, so judge how specific and reasoned the support is.",
+    "skill": "Evaluation criteria",
+    "tags": [
+      "book critique",
+      "book review",
+      "critique",
+      "criteria",
+      "genre",
+      "evaluation"
+    ],
+    "duration": "10 min",
+    "grade": 11,
+    "gradeLabel": "Grade 11",
+    "testStyle": "",
+    "learningPoint": "Criteria are the standards you judge by. Strong critics name them up front and choose the ones that fit the genre, so readers can see the verdict is fair and not just a personal mood. A thriller is judged on suspense; it is not marked down for having no poetry."
+  },
+  {
+    "id": "g11-crit-evidence",
+    "title": "Book Critique: Prove It: Evidence for a Judgment",
+    "category": "Book Critique",
+    "preview": "Turn vague praise and complaints into claims backed by the book.",
+    "prompt": "SIX VAGUE CRITIC LINES\n1. “The characters were relatable.”\n2. “It was boring in the middle.”\n3. “The writing was beautiful.”\n4. “The ending was confusing.”\n5. “The world-building was amazing.”\n6. “It made me feel a lot of emotions.”",
+    "directions": "LEARNING POINT\nA judgment is only as strong as its proof. Every claim in a review needs evidence: a specific moment, a detail, or a short quotation, followed by an explanation of HOW that evidence shows what you claim. Claim, then evidence, then explanation.\n\nYOUR TASK\nChoose THREE of the six lines that fit the book you are reviewing (or, if you haven’t chosen one yet, the last book you finished) (you may flip one to its opposite, e.g. “The middle never dragged”). For each, write 2–3 sentences:\n• a sharper, specific claim in your own words,\n• evidence: a moment, detail, or short quotation from the book (a chapter or page if you have it),\n• an explanation of how that evidence proves your claim.\nNumber them 1–3.\n\nBelow your writing, write one line that begins “Critic’s note:” and name the piece of evidence you think a reader would find most convincing, and why.",
+    "responseType": "writing",
+    "assessmentType": "rubric5",
+    "pointsPossible": 5,
+    "teacherNote": "Book review skill builder. Look for: three claims sharper than the originals; evidence that is a specific moment, detail, or brief quotation (not a summary of the whole book); an explanation that connects evidence to claim. Gemini cannot verify quotations from the student’s book; check any that matter.",
+    "skill": "Supporting a judgment",
+    "tags": [
+      "book critique",
+      "book review",
+      "critique",
+      "evidence",
+      "claim",
+      "explanation",
+      "quotation"
+    ],
+    "duration": "10 min",
+    "grade": 11,
+    "gradeLabel": "Grade 11",
+    "testStyle": "",
+    "learningPoint": "A judgment is only as strong as its proof. Every claim in a review needs evidence: a specific moment, a detail, or a short quotation, followed by an explanation of HOW that evidence shows what you claim. Claim, then evidence, then explanation."
+  },
+  {
+    "id": "g11-crit-balance",
+    "title": "Book Critique: The Balanced Verdict",
+    "category": "Book Critique",
+    "preview": "Weigh strengths against weaknesses and give a rating you can defend.",
+    "prompt": "TWO VERDICTS ON THE SAME BOOK\nA. “This is the best book ever written. Everything about it is perfect and anyone who doesn’t like it is wrong. 5 stars.”\nB. “Although the middle chapters slow down while the characters wait for news, the final third more than earns its five stars: every quiet scene earlier pays off when the secret comes out.”",
+    "directions": "LEARNING POINT\nReaders trust a critic who is fair. A balanced verdict names a real strength AND a real weakness, weighs them against each other, and lands on a rating the reader can see was earned. Words like “although”, “even so”, and “despite” let one sentence hold both sides.\n\nYOUR TASK\n1. In one sentence, explain why a reader would trust Verdict B more than Verdict A.\n2. For the book you are reviewing (or, if you haven’t chosen one yet, the last book you finished), write a balanced verdict paragraph of 5–7 sentences:\n• the book’s biggest strength, with one specific example,\n• its biggest weakness, with one specific example (every book has one),\n• a sentence that weighs the two using although, even so, or despite,\n• a star rating out of 5 and why it is that number, not one higher or lower,\n• who should read it (be specific: “readers who love slow-burn mysteries,” not “everyone”).\n\nBelow your writing, write one line that begins “Critic’s note:” and name the word or phrase that keeps your verdict fair.",
+    "responseType": "writing",
+    "assessmentType": "rubric5",
+    "pointsPossible": 5,
+    "teacherNote": "Book review skill builder. Look for: a reason B is more trustworthy (it names a weakness and proves the rating); a real strength and a real weakness, each with an example; a weighing sentence; a justified rating; a specific recommended audience.",
+    "skill": "Balanced evaluation",
+    "tags": [
+      "book critique",
+      "book review",
+      "critique",
+      "balance",
+      "verdict",
+      "rating",
+      "audience"
+    ],
+    "duration": "10 min",
+    "grade": 11,
+    "gradeLabel": "Grade 11",
+    "testStyle": "",
+    "learningPoint": "Readers trust a critic who is fair. A balanced verdict names a real strength AND a real weakness, weighs them against each other, and lands on a rating the reader can see was earned. Words like “although”, “even so”, and “despite” let one sentence hold both sides."
+  },
+  {
+    "id": "g11-crit-hook",
+    "title": "Book Critique: Hook Without Spoilers",
+    "category": "Book Critique",
+    "preview": "Open a review that pulls readers in and gives nothing away.",
+    "prompt": "THREE REVIEW OPENINGS FOR AN INVENTED NOVEL, THE LANTERN KEEPER\nA. “In this book Mira’s grandfather dies on page 212 and Tavi turns out to be the one who wrecked the ship.”\nB. “This book is about a girl and a lighthouse and it was published in 2024.”\nC. “Any book that makes a foghorn sound like a heartbeat has my attention. The Lantern Keeper is a mystery about a storm, a stranger, and a girl who refuses to let the light go out.”",
+    "directions": "LEARNING POINT\nA review’s first lines have two jobs: make the reader care, and protect the book’s surprises. Strong openings lead with a striking detail, a bold claim, or a question, and they set up the premise (the situation at the start) without revealing twists, deaths, or the ending.\n\nYOUR TASK\n1. Name the problem with opening A and with opening B, one sentence each.\n2. Write TWO different openings for your review of the book you are reviewing (or, if you haven’t chosen one yet, the last book you finished), 2–3 sentences each, labeled 1 and 2. Use a different hook in each (a striking detail, a bold claim, or a question). Each must name the title and author, set up the premise, and contain NO spoilers past the first few chapters.\n\nBelow your writing, write one line that begins “Critic’s note:” and name the opening you would keep and the question it makes a reader want answered.",
+    "responseType": "writing",
+    "assessmentType": "rubric5",
+    "pointsPossible": 5,
+    "teacherNote": "Book review skill builder. A spoils the ending; B is flat summary with no hook or judgment. Look for: two distinct hooks; title, author, and premise in each; nothing past the opening chapters revealed; a reasoned choice in the Critic’s note.",
+    "skill": "Review openings",
+    "tags": [
+      "book critique",
+      "book review",
+      "critique",
+      "hook",
+      "spoilers",
+      "premise",
+      "introduction"
+    ],
+    "duration": "10 min",
+    "grade": 11,
+    "gradeLabel": "Grade 11",
+    "testStyle": "",
+    "learningPoint": "A review’s first lines have two jobs: make the reader care, and protect the book’s surprises. Strong openings lead with a striking detail, a bold claim, or a question, and they set up the premise (the situation at the start) without revealing twists, deaths, or the ending."
+  },
+  {
+    "id": "g12-crit-summary",
+    "title": "Book Critique: Summary Is Not a Review",
+    "category": "Book Critique",
+    "preview": "Sort summary from judgment, then turn a plot recap into a real critique.",
+    "prompt": "A WEAK REVIEW OF AN INVENTED NOVEL, THE LANTERN KEEPER\n(1) The Lantern Keeper is about a girl named Mira who lives in a lighthouse with her grandfather. (2) One night a ship crashes on the rocks and she rescues a boy named Tavi. (3) They become friends and try to find out who wrecked the ship. (4) Then her grandfather gets sick and she has to keep the light going by herself. (5) The ending was really good. (6) I liked it a lot and you should read it.",
+    "directions": "LEARNING POINT\nA summary tells what happens. A review judges how well the book does it. Readers of a review want a clear verdict, the reasons for it, and just enough plot to follow those reasons. Summary should be the smallest part of a review, never the whole thing.\n\nYOUR TASK\n1. Label each numbered sentence S (summary) or J (judgment). Then explain in one sentence why sentences 5 and 6 are weak judgments.\n2. Rewrite the review in 5–7 sentences. Keep no more than TWO sentences of summary. Add a clear verdict on the book and two specific reasons for it. You may invent details about The Lantern Keeper (pacing, characters, setting, the mystery) to support your verdict.\n\nBelow your writing, write one line that begins “Critic’s note:” and name the sentence in your rewrite that does the most judging, and what it judges.",
+    "responseType": "writing",
+    "assessmentType": "rubric5",
+    "pointsPossible": 5,
+    "teacherNote": "Book review skill builder. Sentences 1–4 are summary; 5 and 6 are judgments with no reasons (“really good”, “liked it”). Look for: accurate labels; no more than two summary sentences in the rewrite; a clear verdict; two specific reasons that judge craft (pacing, character, setting, mystery), not just plot.",
+    "skill": "Summary vs. evaluation",
+    "tags": [
+      "book critique",
+      "book review",
+      "critique",
+      "summary vs. evaluation",
+      "verdict",
+      "claims"
+    ],
+    "duration": "10 min",
+    "grade": 12,
+    "gradeLabel": "Grade 12",
+    "testStyle": "",
+    "learningPoint": "A summary tells what happens. A review judges how well the book does it. Readers of a review want a clear verdict, the reasons for it, and just enough plot to follow those reasons. Summary should be the smallest part of a review, never the whole thing."
+  },
+  {
+    "id": "g12-crit-criteria",
+    "title": "Book Critique: Set Your Criteria",
+    "category": "Book Critique",
+    "preview": "Decide what makes a book in this genre good, then measure your book against it.",
+    "prompt": "WHAT A CRITIC ASKS FIRST\nBefore deciding whether a book is good, a critic decides what “good” means for that kind of book. A mystery, a memoir, a fantasy epic, and a novel in verse each succeed in different ways.\n\nSOME POSSIBLE CRITERIA\n• Characters who feel real and change\n• A plot that builds tension and pays it off\n• A world or setting you can picture\n• A distinctive voice or style\n• Pacing that fits the story\n• Ideas or themes that stay with you\n• Dialogue that sounds like real people",
+    "directions": "LEARNING POINT\nCriteria are the standards you judge by. Strong critics name them up front and choose the ones that fit the genre, so readers can see the verdict is fair and not just a personal mood. A thriller is judged on suspense; it is not marked down for having no poetry.\n\nYOUR TASK\nFor the book you are reviewing (or, if you haven’t chosen one yet, the last book you finished):\n1. Name the book, its author, and its genre.\n2. Choose THREE criteria that matter most for this genre (from the list or your own). For each, write one sentence explaining why it matters for this kind of book.\n3. Score the book on each criterion out of 5, and give one specific reason from the book for each score.\n\nBelow your writing, write one line that begins “Critic’s note:” and name the criterion your book meets best, and the one it struggles with most.",
+    "responseType": "writing",
+    "assessmentType": "rubric5",
+    "pointsPossible": 5,
+    "teacherNote": "Book review skill builder. Look for: title, author, genre; three criteria that fit the genre, each justified; a score and a specific, book-based reason for each. Gemini cannot check details of the student’s book, so judge how specific and reasoned the support is.",
+    "skill": "Evaluation criteria",
+    "tags": [
+      "book critique",
+      "book review",
+      "critique",
+      "criteria",
+      "genre",
+      "evaluation"
+    ],
+    "duration": "10 min",
+    "grade": 12,
+    "gradeLabel": "Grade 12",
+    "testStyle": "",
+    "learningPoint": "Criteria are the standards you judge by. Strong critics name them up front and choose the ones that fit the genre, so readers can see the verdict is fair and not just a personal mood. A thriller is judged on suspense; it is not marked down for having no poetry."
+  },
+  {
+    "id": "g12-crit-evidence",
+    "title": "Book Critique: Prove It: Evidence for a Judgment",
+    "category": "Book Critique",
+    "preview": "Turn vague praise and complaints into claims backed by the book.",
+    "prompt": "SIX VAGUE CRITIC LINES\n1. “The characters were relatable.”\n2. “It was boring in the middle.”\n3. “The writing was beautiful.”\n4. “The ending was confusing.”\n5. “The world-building was amazing.”\n6. “It made me feel a lot of emotions.”",
+    "directions": "LEARNING POINT\nA judgment is only as strong as its proof. Every claim in a review needs evidence: a specific moment, a detail, or a short quotation, followed by an explanation of HOW that evidence shows what you claim. Claim, then evidence, then explanation.\n\nYOUR TASK\nChoose THREE of the six lines that fit the book you are reviewing (or, if you haven’t chosen one yet, the last book you finished) (you may flip one to its opposite, e.g. “The middle never dragged”). For each, write 2–3 sentences:\n• a sharper, specific claim in your own words,\n• evidence: a moment, detail, or short quotation from the book (a chapter or page if you have it),\n• an explanation of how that evidence proves your claim.\nNumber them 1–3.\n\nBelow your writing, write one line that begins “Critic’s note:” and name the piece of evidence you think a reader would find most convincing, and why.",
+    "responseType": "writing",
+    "assessmentType": "rubric5",
+    "pointsPossible": 5,
+    "teacherNote": "Book review skill builder. Look for: three claims sharper than the originals; evidence that is a specific moment, detail, or brief quotation (not a summary of the whole book); an explanation that connects evidence to claim. Gemini cannot verify quotations from the student’s book; check any that matter.",
+    "skill": "Supporting a judgment",
+    "tags": [
+      "book critique",
+      "book review",
+      "critique",
+      "evidence",
+      "claim",
+      "explanation",
+      "quotation"
+    ],
+    "duration": "10 min",
+    "grade": 12,
+    "gradeLabel": "Grade 12",
+    "testStyle": "",
+    "learningPoint": "A judgment is only as strong as its proof. Every claim in a review needs evidence: a specific moment, a detail, or a short quotation, followed by an explanation of HOW that evidence shows what you claim. Claim, then evidence, then explanation."
+  },
+  {
+    "id": "g12-crit-balance",
+    "title": "Book Critique: The Balanced Verdict",
+    "category": "Book Critique",
+    "preview": "Weigh strengths against weaknesses and give a rating you can defend.",
+    "prompt": "TWO VERDICTS ON THE SAME BOOK\nA. “This is the best book ever written. Everything about it is perfect and anyone who doesn’t like it is wrong. 5 stars.”\nB. “Although the middle chapters slow down while the characters wait for news, the final third more than earns its five stars: every quiet scene earlier pays off when the secret comes out.”",
+    "directions": "LEARNING POINT\nReaders trust a critic who is fair. A balanced verdict names a real strength AND a real weakness, weighs them against each other, and lands on a rating the reader can see was earned. Words like “although”, “even so”, and “despite” let one sentence hold both sides.\n\nYOUR TASK\n1. In one sentence, explain why a reader would trust Verdict B more than Verdict A.\n2. For the book you are reviewing (or, if you haven’t chosen one yet, the last book you finished), write a balanced verdict paragraph of 5–7 sentences:\n• the book’s biggest strength, with one specific example,\n• its biggest weakness, with one specific example (every book has one),\n• a sentence that weighs the two using although, even so, or despite,\n• a star rating out of 5 and why it is that number, not one higher or lower,\n• who should read it (be specific: “readers who love slow-burn mysteries,” not “everyone”).\n\nBelow your writing, write one line that begins “Critic’s note:” and name the word or phrase that keeps your verdict fair.",
+    "responseType": "writing",
+    "assessmentType": "rubric5",
+    "pointsPossible": 5,
+    "teacherNote": "Book review skill builder. Look for: a reason B is more trustworthy (it names a weakness and proves the rating); a real strength and a real weakness, each with an example; a weighing sentence; a justified rating; a specific recommended audience.",
+    "skill": "Balanced evaluation",
+    "tags": [
+      "book critique",
+      "book review",
+      "critique",
+      "balance",
+      "verdict",
+      "rating",
+      "audience"
+    ],
+    "duration": "10 min",
+    "grade": 12,
+    "gradeLabel": "Grade 12",
+    "testStyle": "",
+    "learningPoint": "Readers trust a critic who is fair. A balanced verdict names a real strength AND a real weakness, weighs them against each other, and lands on a rating the reader can see was earned. Words like “although”, “even so”, and “despite” let one sentence hold both sides."
+  },
+  {
+    "id": "g12-crit-hook",
+    "title": "Book Critique: Hook Without Spoilers",
+    "category": "Book Critique",
+    "preview": "Open a review that pulls readers in and gives nothing away.",
+    "prompt": "THREE REVIEW OPENINGS FOR AN INVENTED NOVEL, THE LANTERN KEEPER\nA. “In this book Mira’s grandfather dies on page 212 and Tavi turns out to be the one who wrecked the ship.”\nB. “This book is about a girl and a lighthouse and it was published in 2024.”\nC. “Any book that makes a foghorn sound like a heartbeat has my attention. The Lantern Keeper is a mystery about a storm, a stranger, and a girl who refuses to let the light go out.”",
+    "directions": "LEARNING POINT\nA review’s first lines have two jobs: make the reader care, and protect the book’s surprises. Strong openings lead with a striking detail, a bold claim, or a question, and they set up the premise (the situation at the start) without revealing twists, deaths, or the ending.\n\nYOUR TASK\n1. Name the problem with opening A and with opening B, one sentence each.\n2. Write TWO different openings for your review of the book you are reviewing (or, if you haven’t chosen one yet, the last book you finished), 2–3 sentences each, labeled 1 and 2. Use a different hook in each (a striking detail, a bold claim, or a question). Each must name the title and author, set up the premise, and contain NO spoilers past the first few chapters.\n\nBelow your writing, write one line that begins “Critic’s note:” and name the opening you would keep and the question it makes a reader want answered.",
+    "responseType": "writing",
+    "assessmentType": "rubric5",
+    "pointsPossible": 5,
+    "teacherNote": "Book review skill builder. A spoils the ending; B is flat summary with no hook or judgment. Look for: two distinct hooks; title, author, and premise in each; nothing past the opening chapters revealed; a reasoned choice in the Critic’s note.",
+    "skill": "Review openings",
+    "tags": [
+      "book critique",
+      "book review",
+      "critique",
+      "hook",
+      "spoilers",
+      "premise",
+      "introduction"
+    ],
+    "duration": "10 min",
+    "grade": 12,
+    "gradeLabel": "Grade 12",
+    "testStyle": "",
+    "learningPoint": "A review’s first lines have two jobs: make the reader care, and protect the book’s surprises. Strong openings lead with a striking detail, a bold claim, or a question, and they set up the premise (the situation at the start) without revealing twists, deaths, or the ending."
   }
 ];
 

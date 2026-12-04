@@ -2,7 +2,7 @@ const MACBETH_DB_PROP = 'MACBETH_DB_ID';
 // Bump this value for every published Macbeth build. The browser compares its
 // embedded build number with this server value so a cached/stale page cannot
 // quietly keep students on old code after a new deployment.
-const MACBETH_APP_VERSION = '2026-10-23f';
+const MACBETH_APP_VERSION = '2026-12-01a';
 // Shared across deployment versions. This is the important part of the update
 // guard: an old open page can still read this property even when its
 // google.script.run calls are executing older deployed code.
@@ -196,7 +196,7 @@ function getBootstrap() {
   const role = user && user.status === 'active' ? user.role : 'student';
   const result = {ok:true, email, name:(user && user.name) || displayNameFromEmail_(email), role, accessStatus:user ? user.status : 'student', classes:[], appVersion:liveAppVersion_(), appUrl:ScriptApp.getService().getUrl() || ''};
   if (role === 'admin' || role === 'teacher') {
-    result.classes = getTeacherClasses_(email, role === 'admin');
+    result.classes = getTeacherClasses_(email, role === 'admin'); result.deletedClasses = deletedClasses_(email, role === 'admin');
     result.access = role === 'admin' ? adminListAccess_() : null;
   } else {
     result.classes = getStudentClasses_(email);
@@ -262,6 +262,7 @@ function saveStudentState(payload) {
   payload = payload || {};
   const classId = String(payload.classId || '');
   if (!isEnrolled_(classId, email)) throw new Error('You are not enrolled in this class.');
+  assertClassOpen_(classId); // Closed to new work (Closing.js, 2026-11-12)
   const state = payload.state || {};
   const enroll = sheetObjects_('ENROLL').find(r => r.classId === classId && norm_(r.studentEmail) === norm_(email));
   const name = enroll ? enroll.studentName : displayNameFromEmail_(email);
@@ -306,6 +307,7 @@ function saveClassSettings(payload) {
   // are never taken from here.
   const incoming = Object.assign({}, payload.settings || {});
   delete incoming.lessonLinks;
+  delete incoming.closed; // only setClassClosed changes it (Closing.js); an older copy on a dashboard must not undo the Marking Inbox switch
   // Read-modify-write of one small row, under the lock, re-reading inside it, so
   // this and saveLessonLink can never undo each other.
   const lock = LockService.getScriptLock();
@@ -422,6 +424,33 @@ function archiveClass(payload) {
   sh.getRange(rowIndex+1, headers.indexOf('active')+1).setValue(false);
   sh.getRange(rowIndex+1, headers.indexOf('updatedAt')+1).setValue(new Date().toISOString());
   return {ok:true};
+}
+// 2026-11-25: Delete class (archiveClass) only hides a class; these list the deleted ones and bring one back with
+// all its students, work and grades.
+function deletedClasses_(email, all) {
+  return sheetObjects_('CLASSES').filter(r => r.classId && !truthy_(r.active) && (all || norm_(r.teacherEmail)===norm_(email))).map(function(r){
+    const o = publicClass_(r); const u = r.updatedAt; o.deletedAt = u instanceof Date ? u.toISOString() : String(u || ''); delete o.settingsJson; return o;
+  });
+}
+function getDeletedClasses() {
+  const me = requireTeacher_();
+  return {ok:true, deleted: deletedClasses_(me.email, me.role === 'admin')};
+}
+function restoreClass(payload) {
+  const me = requireTeacher_();
+  payload = payload || {};
+  const classId = String(payload.classId || '');
+  const klass = getClass_(classId);
+  if (!klass) throw new Error('Class not found.');
+  if (me.role !== 'admin' && norm_(klass.teacherEmail) !== norm_(me.email)) throw new Error('You do not manage this class.');
+  const sh = db_().getSheetByName('CLASSES');
+  const values = sh.getDataRange().getValues();
+  const headers = values[0];
+  const rowIndex = values.findIndex((r,i) => i>0 && r[headers.indexOf('classId')] === classId);
+  if (rowIndex < 1) throw new Error('Class not found.');
+  sh.getRange(rowIndex+1, headers.indexOf('active')+1).setValue(true);
+  sh.getRange(rowIndex+1, headers.indexOf('updatedAt')+1).setValue(new Date().toISOString());
+  return {ok:true, classId:classId, classes:getTeacherClasses_(me.email, me.role === 'admin'), deleted:deletedClasses_(me.email, me.role === 'admin')};
 }
 
 function getClassDashboard(payload) {
@@ -1332,10 +1361,7 @@ function essaySummary_(state, itemFor, posts) {
       }
     }
   });
-  const editedFinal = ESSAY_CRITERIA.some(function(c){
-    const row = itemFor('essayRubric', c);
-    return !!(row && editedSinceMarked_(markedBaseline_(row), finalText));
-  });
+  const editedFinal = finalEssayEdited_(ESSAY_CRITERIA.map(function(c){ return itemFor('essayRubric', c); }), finalText);
   finalTotal.editedAfterGrading = editedFinal;
   return {
     steps: steps,
@@ -1493,10 +1519,7 @@ function getGradingHubSummary(payload) {
     const submitState = essaySubmissionStatus_(st, ESSAY_FINAL_KEY, postsBy[norm_(stu.studentEmail)] || []);
     const criterionRows = ESSAY_CRITERIA.map(function(c){ return itemRow('essayRubric', c, stu.studentEmail); });
     const done = criterionRows.every(function(row){ return handled_(row); });
-    const isRedo = !!(submitState.submitted && text && criterionRows.some(function(row){
-      const scored = row && row.score !== '' && row.score !== null && row.score !== undefined && !truthy_(row.excluded);
-      return scored && editedSinceMarked_(markedBaseline_(row), text);
-    }));
+    const isRedo = !!(submitState.submitted && text && finalEssayEdited_(criterionRows, text));
     if (submitState.submitted) fSubmitted++;
     if (done && !isRedo) fGraded++;
     if (isRedo) { fNeeds++; fRegrade++; }
@@ -1852,6 +1875,7 @@ function postThesisDiscussion(payload) {
   const classId = String(payload.classId || '');
   const text = String(payload.text || '').trim();
   if (!isEnrolled_(classId, email)) throw new Error('You are not enrolled in this class.');
+  assertClassOpen_(classId); // Closed to new work (Closing.js, 2026-11-12)
   if (!text) throw new Error('Write a thesis before posting.');
 
   // One persistent thesis post per student. If the student revises their thesis,
@@ -1900,6 +1924,7 @@ function postThesisReply(payload) {
   const postId = String(payload.postId || '');
   const text = String(payload.text || '').trim();
   if (!isEnrolled_(classId, email)) throw new Error('You are not enrolled in this class.');
+  assertClassOpen_(classId); // Closed to new work (Closing.js, 2026-11-12)
   if (!postId) throw new Error('Choose a thesis post to reply to.');
   if (!text) throw new Error('Write a reply before posting.');
   if (text.length > 3000) throw new Error('Keep your reply under 3,000 characters.');
@@ -1957,7 +1982,7 @@ function getTeacherClasses_(email, all) {
 function getStudentClasses_(email) {
   const enrolls = sheetObjects_('ENROLL').filter(r => norm_(r.studentEmail)===norm_(email) && truthy_(r.active));
   const classes = sheetObjects_('CLASSES');
-  return enrolls.map(e => classes.find(c=>c.classId===e.classId)).filter(Boolean).map(publicClass_);
+  return enrolls.map(e => classes.find(c=>c.classId===e.classId)).filter(c => c && truthy_(c.active)).map(publicClass_);   // 2026-11-25: a deleted class is hidden from its students
 }
 function publicClass_(r){ return {classId:r.classId,teacherEmail:r.teacherEmail,className:r.className,period:r.period,joinCode:r.joinCode,settingsJson:r.settingsJson,active:truthy_(r.active)}; }
 
@@ -2168,6 +2193,75 @@ function markedBaseline_(row){
   return '';
 }
 function markedBlank_(row){ return markedBaseline_(row) === BLANK_FINGERPRINT_; }
+
+// ---- The final essay is ONE piece of work, marked on four criteria ----------
+// (2026-11-09a) A resubmitted essay counts as re-marked once EVERY criterion you
+// scored has seen the new version. Re-scoring a criterion records that one; the
+// marking screen's "Keep" and "Done" (keepFinalEssayScores) record all four at
+// once. Before this release there was no way to record a criterion you left at
+// its old score (you never clicked it), so a regraded essay stayed
+// "Resubmitted" for good. One rule for the marking screen, the tiles, the
+// gradebook and the student's grades. Only scored criteria count: an excluded
+// criterion, or a row with no fingerprint (written by "Don't grade this for the
+// class"), never makes an essay look redone.
+function finalEssayHandled_(row){
+  return !!row && (truthy_(row.excluded) || (row.score !== '' && row.score !== null && row.score !== undefined));
+}
+function finalEssayEdited_(rows, text){
+  return (rows || []).some(function(row){
+    const scored = !!row && !truthy_(row.excluded) && row.score !== '' && row.score !== null && row.score !== undefined;
+    return scored && editedSinceMarked_(markedBaseline_(row), text);
+  });
+}
+
+// "Keep" / "Done" on a resubmitted final essay: the teacher has read the new
+// version and every score stands. Re-stamps each criterion the teacher has
+// handled with the version on screen, in one sheet read and one write per row;
+// scores, exclusions and comments are never touched.
+function keepFinalEssayScores(payload){
+  const me = requireTeacher_();
+  payload = payload || {};
+  const classId = String(payload.classId || '');
+  const studentEmail = String(payload.studentEmail || '').trim();
+  const klass = getClass_(classId);
+  if (!klass) throw new Error('Class not found.');
+  if (me.role !== 'admin' && norm_(klass.teacherEmail) !== norm_(me.email)) throw new Error('You do not manage this class.');
+  const work = sheetObjects_('WORK').find(function(w){ return w.classId === classId && norm_(w.studentEmail) === norm_(studentEmail); });
+  const st = work ? parseJson_(work.stateJson, {}) : {};
+  let fp = respFingerprint_(essayTextFor_(st, ESSAY_FINAL_KEY, null));
+  const seen = String(payload.seenFp || '');
+  if (/^fp:(empty|\d+:[0-9a-f]{10})$/.test(seen)) fp = seen;
+  let stamped = 0;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sh = ensureSheet_(db_(), 'GRADEITEMS', SHEETS.GRADEITEMS);
+    const vals = sh.getDataRange().getValues();
+    const h = vals[0];
+    const iClass = h.indexOf('classId'), iEmail = h.indexOf('studentEmail'), iType = h.indexOf('itemType'), iKey = h.indexOf('itemKey');
+    const iMark = h.indexOf('markedText'), iAt = h.indexOf('gradedAt'), iBy = h.indexOf('gradedBy');
+    const now = new Date().toISOString();
+    const done = {};
+    // Newest row per criterion, the same one every reader uses (lastMatch_).
+    for (let i = vals.length - 1; i > 0; i--) {
+      const r = vals[i];
+      if (r[iClass] !== classId || norm_(r[iEmail]) !== norm_(studentEmail) || keyOf_(r[iType]) !== keyOf_('essayRubric')) continue;
+      const key = String(r[iKey]);
+      if (done[key] || ESSAY_CRITERIA.indexOf(key) === -1) continue;
+      done[key] = true;
+      const o = {}; h.forEach(function(k, j){ o[k] = r[j]; });
+      if (!finalEssayHandled_(o)) continue;
+      if (iMark >= 0) sh.getRange(i + 1, iMark + 1).setValue(fp);
+      if (iAt >= 0) sh.getRange(i + 1, iAt + 1).setValue(now);
+      if (iBy >= 0) sh.getRange(i + 1, iBy + 1).setValue(me.email);
+      stamped++;
+    }
+  } finally { lock.releaseLock(); }
+  if (!stamped) throw new Error('There are no final-essay scores to keep for this student yet.');
+  const workNow = sheetObjects_('WORK').find(function(w){ return w.classId === classId && norm_(w.studentEmail) === norm_(studentEmail); });
+  const stateNow = workNow ? parseJson_(workNow.stateJson, {}) : {};
+  return {ok:true, stamped:stamped, gradeSummary: gradeSummaryForStudent_(classId, studentEmail, stateNow, null, {posts: discussPostsByEmail_(classId)[norm_(studentEmail)] || []})};
+}
 function editedSinceMarked_(markedText, currentText){
   if (typeof markedText !== 'string') return false;   // empty, or a cell Sheets turned into a date/number
   const stored = markedText.trim();
@@ -2553,13 +2647,14 @@ function migrateGradeItems() {
 // that isn't a space or a line break is identical -- the editor reflowed the
 // paste, which is not worth a re-paste.
 var FILE_FINGERPRINTS = {
-  release: '2026-10-23f (pictures from 2026-10-23d)',
+  release: '2026-12-01a (essay reflection)',
   files: {
-    Index:         {chars: 37039, md5: '1649b932eb98b46885c91fdde751e5d1', md5ws: '5ecaa353de83b1f6f86d9d40655a15f5'},
+    Index:         {chars: 37072, md5: '4eca09e156fad0d7c2c6b5a355c5a334', md5ws: 'f9535ead885751413386ad8cacb41386'},
     Images:        {chars: 478705, md5: '54941e227f5f105645e474d8a20f1991', md5ws: 'e93fc83fc8a14380ff82ff0206781b5d'},
     PlayData:      {chars: 241404, md5: 'ec7f019c4d9e1b61178d9b826279249b', md5ws: 'e70c572bf8b027504e9b7f354575c5af'},
-    AppLogic:      {chars: 154281, md5: 'd6481df3f65f7889a01a48e84200bef9', md5ws: '69222def9f45099506b70d3f46f9a069'},
-    BackendClient: {chars: 300852, md5: '2378f2d9ec37327bbd8fea3c618de8d8', md5ws: '301446c165723c313ad088dc0ec2303b'}
+    AppLogic:      {chars: 155566, md5: '53100f4964824e857e6ed0f3646e0d6e', md5ws: '75acaad362353d39f31dbee31cd01f4f'},
+    BackendClient: {chars: 332899, md5: '1fd0407591b1db2ca6ec26c5fb9fc633', md5ws: '30aba4c4c69afaf4971660496316f0e5'},
+    ClosedGuard:   {chars: 5101, md5: 'c8fa8ccd558615baa71db8ac7e6ecff2', md5ws: '8d28a69f18fe9f785f3daae484ba3dfd'}
   },
   // In this one file, spacing is content: the play text's line breaks are what
   // the reader counts to place Folger line numbers. A spacing-only difference

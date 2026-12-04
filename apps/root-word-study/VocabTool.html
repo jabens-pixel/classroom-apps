@@ -1528,7 +1528,7 @@
     el("t-title").textContent = c ? c.className + (c.period ? " · Period " + c.period : "") : "Your classes";
     el("t-class-pick").innerHTML = list.length ? `
       <label class="small muted" for="t-class-select">Class</label>
-      <select class="input" id="t-class-select">${list.map(k => `<option value="${k.classId}" ${k.classId === T.classId ? "selected" : ""}>${escapeHtml(k.className)}${k.period ? " · P" + escapeHtml(k.period) : ""}${k.active ? "" : " (archived)"} — ${k.students} students</option>`).join("")}</select>
+      <select class="input" id="t-class-select">${list.map(k => `<option value="${k.classId}" ${k.classId === T.classId ? "selected" : ""}>${escapeHtml(k.className)}${k.period ? " · P" + escapeHtml(k.period) : ""}${k.active ? "" : " (deleted)"} — ${k.students} students</option>`).join("")}</select>
       <button class="btn secondary small" id="t-new-class">New class</button>` : "";
     if (list.length) {
       el("t-class-select").addEventListener("change", e => { T.classId = e.target.value; tRenderShell(); });
@@ -1951,7 +1951,7 @@
             <label class="field"><span>Class name</span><input class="input" id="cls-name" value="${escapeHtml(c.className)}"></label>
             <label class="field"><span>Period</span><input class="input" id="cls-period" value="${escapeHtml(c.period)}"></label>
             <div class="btn-row spread"><button class="btn small" type="submit">Save</button>
-              <button class="btn ${c.active ? "danger" : "secondary"} small" type="button" id="cls-archive">${c.active ? "Archive class" : "Restore class"}</button></div>
+              <button class="btn ${c.active ? "danger" : "secondary"} small" type="button" id="cls-archive">${c.active ? "Delete class" : "Restore class"}</button></div>
           </form>
         </div>
         <div class="panel">
@@ -1969,8 +1969,8 @@
     });
     el("cls-archive").addEventListener("click", () => {
       const goingOff = c.active;
-      (goingOff ? askConfirm("Archive this class?", "Students can no longer join it or take quizzes through it. Their work and scores are kept, and you can restore the class later.", "Archive", true) : Promise.resolve(true))
-        .then(yes => { if (!yes) return; return backendCall("updateRootClass", [{ classId: T.classId, active: !goingOff }]).then(() => { showToast(goingOff ? "Class archived." : "Class restored."); tLoadHome(T.classId); }); })
+      (goingOff ? askConfirm("Delete this class?", "It is hidden from your students: they can no longer see it, join it or take quizzes through it. Their work and scores are kept, and you can restore the class any time: pick it (marked deleted) in the class list and click Restore class.", "Delete", true) : Promise.resolve(true))
+        .then(yes => { if (!yes) return; return backendCall("updateRootClass", [{ classId: T.classId, active: !goingOff }]).then(() => { showToast(goingOff ? "Class deleted. Its work is kept." : "Class restored."); tLoadHome(T.classId); }); })
         .catch(err => showToast(errText(err), 4500));
     });
     el("add-btn").addEventListener("click", () => {

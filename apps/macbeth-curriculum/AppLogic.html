@@ -182,6 +182,7 @@ state.essay.intro = state.essay.intro || "";
 state.essay.conclusion = state.essay.conclusion || "";
 state.essay.selfEval = state.essay.selfEval || {};
 state.essay.selfComments = state.essay.selfComments || {};
+state.essay.reflection = state.essay.reflection || "";   // 2026-12-01a: Step 7 reflection
 // Explicit stage submissions are separate from autosaved drafts. A submission
 // stores a short signature of the exact version the student turned in; if they
 // revise afterward, the signature no longer matches and the stage becomes a
@@ -1164,7 +1165,7 @@ function essayStageReady_(id) {
       String(e.conclusion || "").trim()
     );
   if (id === "self")
-    return ESSAY_CRITERIA.every((c) => e.selfEval[c] !== undefined && e.selfEval[c] !== "");
+    return ESSAY_CRITERIA.every((c) => e.selfEval[c] !== undefined && e.selfEval[c] !== "") && !!String(e.reflection || "").trim();
   return false;
 }
 
@@ -1276,7 +1277,7 @@ const ESSAY_INCOMPLETE_NOTE = {
   intro: "Draft your introduction before submitting this stage.",
   conclusion: "Draft your conclusion before submitting this stage.",
   assemble: "Your final essay is missing a required section. Go back to the stage that still needs work.",
-  self: "Choose a level for all four criteria before submitting your self-evaluation.",
+  self: "Choose a level for all four criteria and write your reflection before submitting your self-evaluation.",
 };
 
 function essayStepDone(id) {
@@ -1675,7 +1676,7 @@ function selfEvalStep() {
     })
     .join(
       "",
-    )}<div class="self-summary"><strong>Self-assessment status:</strong> ${ESSAY_CRITERIA.filter((c) => e.selfEval[c] !== undefined && e.selfEval[c] !== "").length}/4 criteria selected.</div><h3>Full Macbeth Essay Rubric</h3>${rubricTable()}<div class="bottom-standards"><button class="btn primary standards-btn openStandards">View Common Core Standards</button></div></div>`;
+    )}<div class="self-summary"><strong>Self-assessment status:</strong> ${ESSAY_CRITERIA.filter((c) => e.selfEval[c] !== undefined && e.selfEval[c] !== "").length}/4 criteria selected.</div><section class="self-criterion essay-reflection"><div class="self-criterion-head"><div><strong>Reflection</strong><br><small>Look back on writing this essay.</small></div>${String(e.reflection || "").trim() ? '<span class="pill">Written</span>' : '<span class="pill">Not written yet</span>'}</div><div class="self-comment-wrap" style="padding-top:14px"><label for="essayReflection"><strong>What did writing this essay teach you about Macbeth or about your own writing, and what would you do differently next time?</strong></label><textarea id="essayReflection" class="essayReflection self-comment" rows="5" placeholder="Name one thing you learned and one thing you would change.">${esc(e.reflection || "")}</textarea></div></section><h3>Full Macbeth Essay Rubric</h3>${rubricTable()}<div class="bottom-standards"><button class="btn primary standards-btn openStandards">View Common Core Standards</button></div></div>`;
 }
 
 function essay() {
@@ -2612,6 +2613,16 @@ function bind() {
         state.essay.selfEval[x.dataset.crit] = x.dataset.band;
         save();
         render();
+      }),
+  );
+  document.querySelectorAll(".essayReflection").forEach(
+    (x) =>
+      (x.oninput = () => {
+        state.essay.reflection = x.value;
+        let pill = x.closest(".essay-reflection") && x.closest(".essay-reflection").querySelector(".pill");
+        if (pill) pill.textContent = x.value.trim() ? "Written" : "Not written yet";
+        save();
+        syncEssayStageActionUI_();
       }),
   );
   document.querySelectorAll(".selfComment").forEach(

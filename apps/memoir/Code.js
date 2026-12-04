@@ -21,7 +21,7 @@ const MEMOIR_DB_PROP = 'MEMOIR_DB_ID';
 // Bump this value for every published build. The browser compares its embedded
 // build number with the shared live marker, so a cached page cannot quietly
 // keep students on old code after a new deployment.
-const MEMOIR_APP_VERSION = '2026-10-23a';
+const MEMOIR_APP_VERSION = '2026-11-29a';
 // Shared across every deployment version of this project, so an old open tab
 // can still discover that a newer build has gone live.
 const MEMOIR_LIVE_VERSION_PROP = 'MEMOIR_LIVE_VERSION';
@@ -207,7 +207,7 @@ function getBootstrap() {
     accessStatus:user ? user.status : 'student', classes:[], appVersion:liveAppVersion_(), appUrl:appWebUrl_(),
     aiFeatures: AI_FEATURES_ON, aiConfigured: !!PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY')};
   if (role === 'admin' || role === 'teacher') {
-    result.classes = getTeacherClasses_(email, role === 'admin');
+    result.classes = getTeacherClasses_(email, role === 'admin'); result.deletedClasses = deletedClasses_(email, role === 'admin');
     result.access = role === 'admin' ? adminListAccess_() : null;
     return result;
   }
@@ -283,6 +283,7 @@ function saveStudentState(payload) {
   payload = payload || {};
   const classId = String(payload.classId || '');
   if (!isEnrolled_(classId, email)) throw new Error('You are not enrolled in this class.');
+  assertClassOpen_(classId); // Closed to new work (Closing.js, 2026-11-29a)
   const state = payload.state && typeof payload.state === 'object' ? payload.state : {};
   const name = enrolledName_(classId, email) || displayNameFromEmail_(email);
   const res = upsertWork_(classId, email, name, state, payload.baseUpdatedAt);
@@ -409,7 +410,7 @@ function updateClass(payload) {
   return {ok:true};
 }
 
-// Archiving hides a class from the dashboard. Nothing is deleted.
+// Delete class (archiving) hides a class from the dashboard and from its students. Nothing is deleted.
 function archiveClass(payload) {
   payload = payload || {};
   const classId = String(payload.classId || '');
@@ -423,6 +424,30 @@ function archiveClass(payload) {
     sh.getRange(row, h.indexOf('updatedAt') + 1).setValue(new Date().toISOString());
   });
   return {ok:true};
+}
+// 2026-11-25: deleted (archived) classes can be listed and brought back with all their students, work and grades.
+function deletedClasses_(email, all) {
+  return sheetObjects_('CLASSES').filter(function(r){ return r.classId && !truthy_(r.active) && (all || norm_(r.teacherEmail) === norm_(email)); }).map(function(r){
+    const o = publicClass_(r); const u = r.updatedAt; o.deletedAt = u instanceof Date ? u.toISOString() : String(u || ''); delete o.settingsJson; return o;
+  });
+}
+function getDeletedClasses() {
+  const me = requireTeacher_();
+  return {ok:true, deleted:deletedClasses_(me.email, me.role === 'admin')};
+}
+function restoreClass(payload) {
+  payload = payload || {};
+  const classId = String(payload.classId || '');
+  const ctx = managedClass_(classId);
+  const sh = db_().getSheetByName('CLASSES');
+  const h = headersOf_(sh);
+  const row = findRowByKeys_(sh, h, ['classId'], [classId]);
+  if (row < 1) throw new Error('Class not found.');
+  withUserLock_(function(){
+    sh.getRange(row, h.indexOf('active') + 1).setValue(true);
+    sh.getRange(row, h.indexOf('updatedAt') + 1).setValue(new Date().toISOString());
+  });
+  return {ok:true, classId:classId, classes:getTeacherClasses_(ctx.me.email, ctx.me.role === 'admin'), deleted:deletedClasses_(ctx.me.email, ctx.me.role === 'admin')};
 }
 
 // Every change to a class's settings re-reads the stored copy inside the lock
@@ -1252,6 +1277,7 @@ function postLeadShare(payload) {
   const classId = String(payload.classId || '');
   const text = String(payload.text || '').trim();
   if (!isEnrolled_(classId, email)) throw new Error('You are not enrolled in this class.');
+  assertClassOpen_(classId); // Closed to new work (Closing.js, 2026-11-29a)
   if (!text) throw new Error('Write your Lead first, then post it.');
   if (text.length > 6000) throw new Error('Your Lead is too long to post — keep it under 6,000 characters.');
   const sh = ensureSheet_(db_(), 'DISCUSS', SHEETS.DISCUSS);
@@ -1290,6 +1316,7 @@ function postLeadShareReply(payload) {
   const postId = String(payload.postId || '');
   const text = String(payload.text || '').trim();
   if (!isEnrolled_(classId, email)) throw new Error('You are not enrolled in this class.');
+  assertClassOpen_(classId); // Closed to new work (Closing.js, 2026-11-29a)
   if (!postId) throw new Error('Choose a classmate’s Lead to reply to.');
   if (!text) throw new Error('Write a reply before posting.');
   if (text.length > 3000) throw new Error('Keep your reply under 3,000 characters.');
@@ -1380,6 +1407,7 @@ function saveMyPoster(payload) {
   payload = payload || {};
   const classId = String(payload.classId || '');
   if (!isEnrolled_(classId, email)) throw new Error('You are not enrolled in this class.');
+  assertClassOpen_(classId); // Closed to new work (Closing.js, 2026-11-29a)
   const image = String(payload.image || '').replace(/^data:[^,]+,/, '');
   if (!image) throw new Error('Paint your poster first, then turn it in.');
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(image)) throw new Error('That poster image could not be read. Try again.');
@@ -1429,6 +1457,7 @@ function aiAllowed_(classId, flag) {
   const role = roleFor_(email);
   if (role === 'teacher' || role === 'admin') return email;
   if (!isEnrolled_(classId, email)) throw new Error('You are not enrolled in this class.');
+  assertClassOpen_(classId); // Closed to new work (Closing.js, 2026-11-29a)
   const klass = getClass_(classId);
   const s = parseJson_(klass && klass.settingsJson, {});
   if (s[flag] === false) throw new Error('Your teacher has turned this off for your class.');
@@ -2529,12 +2558,12 @@ function getCanvasAsgSetup(payload) {
 // Regenerated with Node every release (Python's \s differs from JavaScript's).
 // ===========================================================================
 var FILE_FINGERPRINTS = {
-  release: '2026-10-23a',
+  release: '2026-11-29a',
   files: {
     "Index": {
-      "chars": 64283,
-      "md5": "5bf548f426d5272cb5cef451219a1c7d",
-      "md5ws": "f739a4f9f777fc07c776b3edc655dff1"
+      "chars": 64316,
+      "md5": "7da9e73110426b2391ba191985e886c8",
+      "md5ws": "2f282ec7cae62ebc74de96507366da61"
     },
     "MemoirData": {
       "chars": 22380,
@@ -2547,9 +2576,14 @@ var FILE_FINGERPRINTS = {
       "md5ws": "34801055c8b005f1a4af92674dbd4f94"
     },
     "BackendClient": {
-      "chars": 149606,
-      "md5": "bf4c410e942dc79db591221a5dec78cd",
-      "md5ws": "b23f9dc3b71c5f822f60638af570ebf2"
+      "chars": 153492,
+      "md5": "26376d8f13657ac6ce06772f4b7fe78a",
+      "md5ws": "8eb04aabebcd8f9fc2886d95bb9666a7"
+    },
+    "ClosedGuard": {
+      "chars": 5101,
+      "md5": "c8fa8ccd558615baa71db8ac7e6ecff2",
+      "md5ws": "8d28a69f18fe9f785f3daae484ba3dfd"
     }
   }
 };

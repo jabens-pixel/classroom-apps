@@ -960,6 +960,7 @@ body{background-color:var(--paper);background-image:var(--grain)}
 /* Score yourself (rubric self-assessment) + work carried from earlier steps — 2026-11-06. Presentation only. */
 .pc-self{margin:18px 0 8px;padding:16px 18px;border:2px solid var(--ink);border-radius:12px;background:var(--card);box-shadow:4px 4px 0 rgba(0,0,0,.08);transition:box-shadow .2s}
 .pc-self.is-done{border-color:var(--ok)}
+.pc-check-jump{font-size:12.5px;margin-left:4px;white-space:nowrap}
 .pc-self.is-nudged{box-shadow:0 0 0 4px var(--accent-soft),4px 4px 0 rgba(0,0,0,.08)}
 .pc-self-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px}
 .pc-self-head h3{margin:2px 0 4px;font-size:21px}
@@ -998,5 +999,277 @@ body{background-color:var(--paper);background-image:var(--grain)}
 .pc-ref-part span{display:block;font:700 11px/1.3 var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-top:6px}
 .pc-ref-part p{margin:2px 0 6px;white-space:pre-wrap;font-size:14px}
 @media(max-width:640px){.pc-self{padding:14px 12px}.pc-self-head{flex-direction:column}.pc-self-bands{grid-template-columns:1fr}}
+/* ============================================================================
+   2026-11-10b -- the cross-app ports (from Commercial & PSA Studio 2026-11-09a), in Podcast Studio's own look:
+   due-date colour code, notes from the teacher, Find a student, submitted time / Late, re-marking resubmitted work,
+   highlight comments, the week window's Lock after / Open in Canvas / Push now, gradebook score boxes, ↑ Dashboard.
+   ========================================================================== */
+:root{--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+/* ---------- due-date colour code (2026-10-26 rule) ---------- */
+.pc-duechip{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;border:1px solid;font:700 11.5px/1.2 var(--sans);letter-spacing:.01em;white-space:nowrap}
+.pc-duechip.is-ok{background:#e3f6ea;border-color:#8fd3a8;color:#14532d}
+.pc-duechip.is-soon{background:#fff3d6;border-color:#e0a526;color:#5f3b00}
+.pc-duechip.is-over{background:#fde3e6;border-color:#e0808d;color:#8f0b20}
+.pc-duechip.is-later,.pc-duechip.is-plain{background:#f1eee8;border-color:#cbc4b6;color:#3a372f}
+.pc-duekey{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:14px 0 8px}
+.pc-duekey-h{font:700 11.5px/1 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-right:4px}
+.pc-week-items .pc-duechip{font-size:11px}
+.pc-week-due{display:inline-block;align-self:flex-start;margin:8px 0 0;padding:4px 10px;border:1px solid;border-radius:999px;font:700 13px/1.35 var(--sans);background:#fffaf0}
+.pc-week-due.is-over{color:#8f0b20;border-color:#e0808d;background:#fde3e6}.pc-week-due.is-soon{color:#5f3b00;border-color:#e0a526;background:#fff3d6}.pc-week-due.is-later{color:#3a372f;border-color:#cbc4b6}
+.pc-week-card.due-over{box-shadow:0 0 0 2px #c8384c}
+.pc-week-card.due-soon{box-shadow:0 0 0 2px #e0a526}
+.pc-step-due{display:inline-flex;margin-top:6px;align-self:flex-start;font-size:10.5px;padding:2px 7px}
+.pc-step.due-over:not(.is-on){box-shadow:inset 0 -3px 0 #c8384c}
+.pc-step.due-soon:not(.is-on){box-shadow:inset 0 -3px 0 #e0a526}
+/* ---------- notes from the teacher (student page) ---------- */
+.pc-tnotes{margin:16px 0;padding:16px 18px;border:1px solid #e9cfa2;border-left:5px solid var(--accent);border-radius:12px;background:#fffbf2}
+.pc-tnotes h3{margin:0 0 4px;font:700 17px/1.3 var(--sans)}
+.pc-tnotes-field{margin-top:12px}
+.pc-tnotes-label{font:700 12px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.pc-tnotes-text{white-space:pre-wrap;padding:12px 14px;border-radius:10px;background:#fff;border:1px solid var(--line);font:15px/1.6 var(--sans);max-height:340px;overflow:auto}
+/* ---------- marking: find a student, submitted time, re-marking, highlight notes ---------- */
+.pc-msearch{position:sticky;top:118px;z-index:19;display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0;padding:10px 12px;background:var(--paper);border:1px solid var(--line);border-radius:12px}
+.pc-msearch-box{position:relative;flex:1 1 320px;max-width:520px;display:block}
+.pc-msearch-icon{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:18px;pointer-events:none}
+.pc-msearch-box input{width:100%;padding-left:36px}
+.pc-msearch-count{font:600 13px/1.3 var(--sans);color:var(--muted)}
+.pc-subtime{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;font:500 13px/1.3 var(--sans);color:var(--muted)}
+.pc-late{padding:2px 8px;border-radius:999px;font:700 12px/1.3 var(--sans)}
+.pc-late.is-late{background:#fde3e6;color:#8f0b20;border:1px solid #e0808d}
+.pc-late.is-ontime{background:#e3f6ea;color:#14532d;border:1px solid #8fd3a8}
+.pc-resub{margin:10px 0 4px;padding:12px 14px;border:1px solid #e0a526;border-left:5px solid #a06a00;border-radius:10px;background:#fffaf0}
+.pc-resub p{margin:0 0 6px;font:14px/1.45 var(--sans)}
+.pc-resub-changed{font-weight:700;color:#5f3b00}
+.pc-resub-btns{gap:8px;margin-top:4px}
+.pc-notable{cursor:text}
+.pc-notable::selection,.pc-notable *::selection{background:#ffe08a}
+mark.pc-note-hl{background:#ffe9a8;color:inherit;border-bottom:2px solid #c48a00;padding:0 1px;border-radius:2px}
+mark.pc-note-hl.is-done{background:#e3f6ea;border-bottom-color:#2f9e5b}
+mark.pc-note-hl[data-n]::after{content:attr(data-n);display:inline-block;margin-left:2px;padding:0 5px;border-radius:999px;background:#6e4400;color:#fff;font:700 10.5px/1.5 var(--sans);vertical-align:super;user-select:none;pointer-events:none}
+mark.pc-note-hl.is-done[data-n]::after{background:#1e6b43}
+.pc-note-chip{position:absolute;z-index:250;transform:translateX(-50%);padding:7px 12px;border:0;border-radius:999px;background:var(--studio);color:#fff;font:700 13px/1 var(--sans);box-shadow:0 8px 18px rgba(0,0,0,.25);cursor:pointer}
+.pc-note-chip:hover{background:var(--accent)}
+.pc-notes-list{list-style:none;margin:10px 0 4px;padding:0;display:grid;gap:8px}
+.pc-note{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid #e9cf8a;border-radius:10px;background:#fffbea}
+.pc-note.is-done{border-color:#8fd3a8;background:#f2fbf5}
+.pc-note.is-gone{border-style:dashed}
+.pc-note>div{flex:1;min-width:0}
+.pc-note q{display:block;font:italic 14px/1.4 var(--sans);color:#4a3b10;quotes:"“" "”"}
+.pc-note p{margin:4px 0 0;font:15px/1.45 var(--sans);color:var(--ink)}
+.pc-note-num{flex:0 0 auto;display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 5px;border-radius:999px;background:#6e4400;color:#fff;font:700 12px/1 var(--sans)}
+.pc-note.is-done .pc-note-num{background:#1e6b43}
+.pc-note-tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:6px;font-size:13px}
+.pc-note-done{color:#1e6b43;font-weight:700}
+.pc-linkbtn{border:0;background:none;padding:0;color:var(--accent-2);font:600 13px/1.3 var(--sans);text-decoration:underline;cursor:pointer}
+.pc-linkbtn.is-danger{color:#8f0b20}
+.pc-note-editor{flex:1;display:grid;gap:8px}
+.pc-note-editor textarea{width:100%}
+.pc-note-donebox{margin-top:6px}
+@media(max-width:900px){.pc-msearch{position:static}}
+/* ---------- the week window: Lock after, Open in Canvas, Push now, last push ---------- */
+.pc-wk-row{grid-template-columns:minmax(160px,1fr) auto auto auto minmax(150px,.8fr)}
+.pc-wk-tools{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding-top:8px;border-top:1px dashed var(--line2)}
+.pc-wk-row.is-changed{border-color:#c48a00;box-shadow:inset 4px 0 0 #c48a00}
+.pc-grow{flex:1}
+@media(max-width:1500px){.pc-wk-row{grid-template-columns:auto auto auto}.pc-wk-name{grid-column:1/-1}.pc-wk-row>div:nth-child(5){grid-column:1/-1}}
+@media(max-width:760px){.pc-wk-row{grid-template-columns:1fr}}
+/* ---------- gradebook score boxes (2026-10-29 rule) ---------- */
+.pc-gb-entry{display:inline-flex;align-items:center;gap:2px;padding:2px 3px 2px 2px;border:1px solid transparent;border-radius:7px}
+.pc-gb-input{width:42px;padding:4px 5px;border:1px solid var(--line);border-radius:6px;background:#fff;font:700 13.5px var(--sans);color:var(--ink);text-align:right}
+.pc-gb-input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+.pc-gb-entry.is-empty .pc-gb-input{background:#fbf8f1}
+.pc-gb-of{font:600 12px var(--sans);color:var(--muted)}
+.pc-gb-open{border:0;background:none;padding:2px 4px;color:var(--accent-2);font:700 13px var(--sans);cursor:pointer;border-radius:5px}
+.pc-gb-open:hover,.pc-gb-open:focus-visible{background:var(--accent-soft)}
+.pc-gb-entry.is-saving .pc-gb-input{border-style:dashed}
+.pc-gb-entry.is-saved .pc-gb-input{border-color:#2f9e5b;background:#e3f6ea}
+.pc-gb-entry.is-bad .pc-gb-input{border-color:#c8384c;background:#fde3e6}
+/* ---------- ↑ Dashboard ---------- */
+.pc-float-dash{position:fixed;right:18px;bottom:18px;z-index:60;padding:10px 16px;border:0;border-radius:999px;background:var(--studio);color:#fff;font:700 14px/1 var(--sans);box-shadow:0 8px 20px rgba(0,0,0,.25);cursor:pointer}
+.pc-float-dash:hover,.pc-float-dash:focus-visible{background:var(--accent)}
+.pc-float-dash[hidden]{display:none}
+@media print{.pc-float-dash{display:none}}
+/* 2026-11-12a: "Find a student" stays at the top of a marking screen (it used to follow you down and cover the work).
+   A second round button bottom-right brings you back to it. Presentation only. */
+.pc-msearch{position:static}
+.pc-float-dash.pc-float-find{right:166px;background:#fffdf9;color:var(--ink);border:1px solid var(--line)}
+.pc-float-dash.pc-float-find:hover,.pc-float-dash.pc-float-find:focus-visible{background:var(--accent);color:#fff}
+@media print{.pc-float-find{display:none}}
+/* Listening Party: the listening list and "Listen first" — 2026-11-12a. Presentation only. */
+.pc-party{margin:18px 0 22px}
+.pc-party-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin:18px 0 10px}
+.pc-party-head h3{margin:0;font:800 22px/1.1 var(--display);letter-spacing:.06em;text-transform:uppercase}
+.pc-party-note{margin:8px 0;padding:10px 14px;border-left:4px solid #b88d40;background:#fdf5e2;font-size:14.5px}
+.pc-party-first{padding:16px 18px 18px;border:1px solid #c8b995;border-top:5px solid var(--accent);background:#fffdf9;box-shadow:4px 5px 0 #e5d7b8}
+.pc-party-first-lead{margin:0 0 12px;font-size:15px}
+.pc-eplist{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
+.pc-ep{display:flex;flex-direction:column;min-width:0;background:#fffdf9;border:1px solid #e3d8c3;border-radius:12px;overflow:hidden;box-shadow:0 1px 2px rgba(60,45,20,.05),0 3px 12px rgba(60,45,20,.045)}
+.pc-ep.is-mine{border-color:#b88d40}
+.pc-ep.is-big{flex-direction:row;gap:18px;border:0;box-shadow:none;background:transparent;border-radius:0;overflow:visible}
+.pc-ep-art{position:relative;display:block;aspect-ratio:1/1;background:#272822;overflow:hidden;flex:0 0 auto}
+.pc-ep.is-big .pc-ep-art{width:min(240px,38%);border-radius:10px;align-self:flex-start}
+.pc-ep-art-img,.pc-ep-art-frame,.pc-ep-art-gen{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+.pc-ep-art-img{object-fit:cover}
+.pc-ep-art-frame{pointer-events:none}
+.pc-ep-art-gen{background:#376c61 center/cover no-repeat}
+.pc-ep-kind{position:absolute;left:8px;bottom:8px;padding:3px 9px;border-radius:999px;background:rgba(39,40,34,.86);color:#fff;font:700 12px/1.3 var(--sans)}
+.pc-ep-art:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.pc-ep-body{display:flex;flex-direction:column;gap:4px;padding:12px 14px 14px;min-width:0;flex:1 1 auto}
+.pc-ep.is-big .pc-ep-body{padding:0}
+.pc-ep-tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:2px}
+.pc-ep-tag{display:inline-block;padding:2px 9px;border-radius:999px;font:800 11.5px/1.4 var(--sans);letter-spacing:.03em;border:1px solid transparent}
+.pc-ep-tag.is-first{background:var(--accent);color:#fff}
+.pc-ep-tag.is-mine{background:#f3ead7;border-color:#c7b58b;color:#4d4534}
+.pc-ep-tag.is-needs{background:#fdeceb;border-color:#e0a9a6;color:#8c1d17}
+.pc-ep h4{margin:0;font:700 18px/1.25 var(--serif);overflow-wrap:anywhere}
+.pc-ep.is-big h4{font-size:24px}
+.pc-ep h4 a{color:var(--ink);text-decoration:underline;text-decoration-color:#c8b995;text-underline-offset:3px}
+.pc-ep h4 a:hover{color:var(--accent);text-decoration-color:var(--accent)}
+.pc-ep-title{margin:0;font-weight:650;font-size:14.5px;overflow-wrap:anywhere}
+.pc-ep-by{margin:0;font-size:13px;color:var(--muted)}
+.pc-ep-notes{margin:4px 0 0;font-size:13.5px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.pc-ep.is-big .pc-ep-notes{-webkit-line-clamp:6;font-size:14.5px}
+.pc-ep-reply{align-self:flex-start;margin-top:auto;padding-top:8px;font-size:13.5px}
+.pc-post-show{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:#f3ead7;border:1px solid #d9c9a3;font:700 12px/1.5 var(--sans);color:#4d4534}
+.pc-post-text{overflow-wrap:anywhere}
+.pc-mparty{display:grid;gap:4px;margin:0 0 10px;padding:9px 12px;border-left:4px solid var(--accent);background:#fbf6ea;font-size:14px}
+.pc-mparty-ok{color:var(--ok)} .pc-mparty-no{color:#8a5a00}
+@media (max-width:640px){.pc-ep.is-big{flex-direction:column}.pc-ep.is-big .pc-ep-art{width:100%;max-width:300px}.pc-eplist{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}}
+
+/* ---------- 2026-11-12b: the week card's due notice sits ON TOP of the picture's column, never under the art ---------- */
+.pc-week-poster .pc-week-due{position:relative;z-index:3;display:flex;flex-direction:column;gap:2px;width:auto;max-width:58%;margin:2px 0 14px;padding:7px 12px 8px;border:2px solid;border-radius:0;font:600 13px/1.35 var(--sans);box-shadow:3px 3px 0 rgba(23,25,31,.25)}
+.pc-week-poster .pc-week-due b{font:700 14px/1.2 var(--display, var(--sans));letter-spacing:.04em;text-transform:uppercase}
+.pc-week-poster .pc-week-due span{font-weight:600;overflow-wrap:anywhere}
+.pc-week-poster .pc-week-due.is-over{background:#fff1f2;border-color:#b42335;color:#8f0b20}
+.pc-week-poster .pc-week-due.is-soon{background:#fff8e6;border-color:#c48a00;color:#5f3b00}
+.pc-week-poster .pc-week-due.is-later{background:#fffdf8;border-color:#6b6356;color:#3a372f}
+@media(max-width:640px){.pc-week-poster .pc-week-due{max-width:100%}}
+/* keep the three week cards the same height with the notice in them: room for it, and the button sits at the bottom */
+@media(min-width:900px){.pc-home-weeks .pc-week-poster{min-height:390px}.pc-home-weeks .pc-week-poster .pc-week-open{margin-top:auto}}
+.pc-week-due .pc-due-more{font-style:normal;white-space:nowrap}
+
+/* ---- Closed to new work (2026-11-12) ---- */
+.pc-ribbon.is-closed{background:#6b1f1f;color:#fff}
+.pc-closed-strip{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 12px;padding:12px 16px;border-radius:12px;background:#6b1f1f;color:#fff;font-size:15px}
+.pc-closed-strip .pc-btn{background:#fff;color:#6b1f1f;border-color:#fff}
+.pc-closed-panel{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 18px}
+.pc-closed-panel>div{flex:1 1 320px;min-width:0}
+.pc-closed-panel h3{margin:0 0 4px}
+.pc-closed-panel.is-closed{border-left:6px solid #6b1f1f}
+/* ============================================================================
+   2026-11-13a -- the checklist sits OUTSIDE the middle section, and a box looks like what it asks for.
+   Presentation only. Pages with their own look (.pc-episode-planner: Script & Run Sheet) are left alone.
+
+   Layout (fill-in pages, .pc-card.pc-has-rail):
+   - 1500 px and wider: the whole checklist stands in the margin to the left of the card. The card gives up only as
+     much width as the margin is short of (nothing at about 1820 px and up).
+   - 1025 to 1499 px: there is no margin to stand in, so the checklist is a slim strip (count + one dot per line)
+     beside the card. Pointing at it, clicking it or tabbing to it opens the full list over the page edge.
+   - 1024 px and narrower: as before, the checklist is a block above the boxes.
+   The writing boxes get the card's full width in every case.
+   ============================================================================ */
+.pc-ck-mini{display:none}
+.pc-ck-count{float:right;margin-left:8px;letter-spacing:0;text-transform:none;font-weight:700;color:var(--muted)}
+@media (min-width:1025px){
+  body[data-view="week"]{--pc-rail:56px;--pc-railgap:12px;--pc-g:calc(max(0px,(100vw - 16px - 1240px)/2) + var(--gutter))}
+  .pc-card.pc-has-rail{position:relative;margin-left:max(0px,calc(var(--pc-rail) + var(--pc-railgap) + 10px - var(--pc-g)))}
+  .pc-has-rail .pc-write-wrap:not(.is-focus){display:block}
+  .pc-has-rail .pc-write-wrap:not(.is-focus) .pc-write-side{position:absolute;display:block;top:-3px;bottom:0;left:calc(-1*(var(--pc-rail) + var(--pc-railgap)));width:var(--pc-rail);z-index:6;pointer-events:none;outline:0}
+  .pc-has-rail .pc-write-wrap:not(.is-focus) .pc-checklist{position:sticky;top:92px;pointer-events:auto;box-sizing:border-box;width:var(--pc-rail);max-height:calc(100vh - 108px);overflow:auto;background:#fffdf9;border:1px solid #e3d8c3;box-shadow:0 1px 2px rgba(60,45,20,.05),0 3px 12px rgba(60,45,20,.045)}
+  .pc-has-rail .pc-write-side:focus-visible .pc-checklist{outline:3px solid var(--accent);outline-offset:2px}
+}
+@media (min-width:1500px){
+  body[data-view="week"]{--pc-rail:248px;--pc-railgap:20px}
+  .pc-has-rail .pc-write-wrap:not(.is-focus) .pc-checklist{padding:14px 16px}
+}
+@media (min-width:1025px) and (max-width:1499px){
+  .pc-has-rail .pc-write-wrap:not(.is-focus) .pc-checklist{padding:10px 4px 12px;overflow:hidden;cursor:pointer}
+  .pc-has-rail .pc-ck-mini{display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
+  .pc-ck-mini b{font:800 24px/1 var(--display);color:var(--ink)}
+  .pc-ck-mini i{font:600 11px/1.2 var(--sans);font-style:normal;color:var(--muted)}
+  .pc-ck-dots{display:grid;gap:5px;margin:9px 0 8px}
+  .pc-ck-dot{width:12px;height:12px;border-radius:50%;border:2px solid #9a917f;box-sizing:border-box}
+  .pc-ck-dot.is-ok{background:var(--ok);border-color:var(--ok)}
+  .pc-ck-mini em{writing-mode:vertical-rl;transform:rotate(180deg);font:800 11px/1 var(--sans);font-style:normal;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+  .pc-has-rail .pc-ck-full{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  /* open: over the edge of the page, never moving the boxes */
+  .pc-has-rail .pc-write-wrap:not(.is-focus) .pc-write-side:hover .pc-checklist,
+  .pc-has-rail .pc-write-wrap:not(.is-focus) .pc-write-side:focus .pc-checklist,
+  .pc-has-rail .pc-write-wrap:not(.is-focus) .pc-write-side:focus-within .pc-checklist{width:292px;padding:14px 16px;overflow:auto;cursor:default;box-shadow:0 10px 30px rgba(40,30,10,.22)}
+  .pc-has-rail .pc-write-side:hover .pc-ck-mini,.pc-has-rail .pc-write-side:focus .pc-ck-mini,.pc-has-rail .pc-write-side:focus-within .pc-ck-mini{display:none}
+  .pc-has-rail .pc-write-side:hover .pc-ck-full,.pc-has-rail .pc-write-side:focus .pc-ck-full,.pc-has-rail .pc-write-side:focus-within .pc-ck-full{position:static;width:auto;height:auto;overflow:visible;clip:auto;white-space:normal}
+}
+
+/* ---- a box looks like what it asks for ---- */
+/* a title: big type in a tall box. The size is set as the student types (fitTitles in Student), between the two sizes here */
+.pc-fields-card .pc-fld.pc-look-title input.pc-input{--pc-title-max:40px;--pc-title-min:22px;height:auto;min-height:92px;padding:20px 22px 18px;font:700 40px/1.15 var(--serif);letter-spacing:-.02em;color:#1f1f1b;border-radius:14px;border-bottom:4px solid var(--accent);background:#fffdf9}
+.pc-fields-card .pc-fld.pc-look-title input.pc-input:focus{border-bottom-color:var(--accent)}
+.pc-fields-card .pc-fld.pc-look-title .pc-flabel{font-size:17px}
+/* a tagline: one larger line */
+.pc-fields-card .pc-fld.pc-look-tagline input.pc-input{min-height:60px;padding:14px 20px;font:500 italic 21px/1.35 var(--serif);border-radius:14px}
+/* a time or a number: a small box */
+.pc-fields-card .pc-fld.pc-look-mini input.pc-input{width:9.5em;max-width:100%;min-height:56px;text-align:center;font:700 22px/1.2 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:.02em}
+/* a written answer: as tall as the answer it expects (rows in PodcastData), and a little larger to read across the wider page */
+.pc-fields-card.pc-has-rail .pc-fld .pc-wbox>textarea.pc-input:not(.pc-writing){font-size:16px;line-height:1.65}
+@supports (field-sizing:content){
+  .pc-fields-card.pc-has-rail .pc-fld .pc-wbox>textarea.pc-input:not(.pc-writing){min-height:calc(var(--rows,5)*1.65em + 30px)}
+}
+@media (max-width:700px){
+  .pc-fields-card .pc-fld.pc-look-title input.pc-input{--pc-title-max:28px;--pc-title-min:18px;min-height:70px;padding:16px 16px 14px;font-size:28px}
+  .pc-fields-card .pc-fld.pc-look-tagline input.pc-input{font-size:18px;padding:12px 16px}
+}
+/* the marking screen shows a title as a title */
+.pc-mfield.pc-mlook-title p{font:700 24px/1.25 var(--serif);letter-spacing:-.01em;margin:2px 0 0}
+.pc-mfield.pc-mlook-tagline p{font:500 italic 17px/1.4 var(--serif)}
+/* 2026-11-17a -- the cover a student uploads for the Listening Party (Cover Art page and the marking screen). Presentation only. */
+.pc-coverup{display:flex;gap:20px;align-items:flex-start;margin:22px 0 6px;padding:18px;border:1px solid #e3d8c3;border-top:4px solid var(--accent);border-radius:14px;background:#fffdf9}
+.pc-coverup-art{flex:0 0 168px;aspect-ratio:1/1;border-radius:10px;overflow:hidden;background:#efe6d4;display:grid;place-items:center;box-shadow:0 2px 10px rgba(40,30,10,.12)}
+.pc-coverup-art img{width:100%;height:100%;object-fit:cover;display:block}
+.pc-coverup-empty{font:600 13px/1.4 var(--sans);color:var(--muted);text-align:center}
+.pc-coverup-body{flex:1 1 auto;min-width:0}
+.pc-coverup-body h3{margin:0 0 6px;font:700 19px/1.25 var(--serif)}
+.pc-coverup-body p{margin:0 0 10px}
+.pc-coverup-pick{position:relative;cursor:pointer}
+.pc-coverup-pick:focus-within{outline:3px solid var(--accent);outline-offset:2px}
+.pc-coverup-msg{margin:8px 0 0;min-height:1.2em}
+.pc-coverup-msg.is-ok{color:var(--ok);font-weight:700}
+.pc-coverup-msg.is-error{color:#8c1d17;font-weight:700}
+.pc-mcover{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:8px;border:1px solid var(--line2);border-radius:10px;background:#fbf6ea;font:600 13.5px/1.3 var(--sans);color:var(--muted)}
+.pc-mcover img{width:88px;height:88px;object-fit:cover;border-radius:6px;display:block}
+@media (max-width:640px){.pc-coverup{flex-direction:column}.pc-coverup-art{flex-basis:auto;width:min(220px,100%)}}
+
+/* ---------- 2026-11-18: a focus mode can only stop the page scrolling while it is on screen ----------
+   (leaving a page in focus mode used to leave the whole app unable to scroll until a refresh) */
+body.pc-focus-on,body.pc-focus-grading{overflow:visible}
+body:has(.pc-write-wrap.is-focus),body:has(.pc-focus-overlay:not([hidden])){overflow:hidden}
+
+/* ---------- Showcase (2026-11-19a): read-only episodes page for colleagues, and the teacher's share window ---------- */
+body[data-view="showcase"] .pc-app{max-width:1180px;margin:0 auto;padding:28px var(--gutter) 48px}
+.pc-showcase .pc-sc-hero{background:var(--studio);color:#fff;border-radius:18px;padding:28px clamp(18px,3vw,36px);margin-bottom:22px}
+.pc-showcase .pc-sc-hero h1{color:#fff;font-size:clamp(30px,4.4vw,46px);margin:.15em 0 .25em}
+.pc-showcase .pc-sc-hero .pc-eyebrow{color:#f3c9d4}
+.pc-showcase .pc-sc-hero p{color:#e6e3de;margin:0;max-width:62ch}
+.pc-sc-jump{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.pc-sc-jump a{color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:999px;padding:5px 12px;font-size:14px;text-decoration:none}
+.pc-sc-jump a:hover{background:rgba(255,255,255,.12)}
+.pc-sc-class{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px clamp(14px,2.4vw,24px);margin-bottom:18px;scroll-margin-top:16px}
+.pc-sc-class .pc-party-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.pc-sc-class .pc-party-head h2{margin:0;font-size:24px}
+.pc-sc-foot{text-align:center;margin-top:18px}
+.pc-sc-closed{max-width:640px;margin:40px auto}
+.pc-switch-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+.pc-switch-row input{width:20px;height:20px;accent-color:var(--accent)}
+.pc-sc-classes{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:10px 0;display:flex;flex-direction:column;gap:6px}
+.pc-sc-classes legend{font-weight:700;font-size:13.5px;padding:0 4px}
+.pc-sc-classes label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pc-sc-classes input{width:18px;height:18px;accent-color:var(--accent)}
+.pc-sc-link{background:var(--ok-soft);border-radius:12px;padding:6px 14px 12px;margin:10px 0}
+.pc-sc-link .pc-row{gap:8px;flex-wrap:wrap}
+
+/* ---------- Core Character row (2026-11-19b): each rubric cell names its points; the app's note on the marking row ---------- */
+.pc-crit-table .pc-crit-pts{display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
+.pc-crit-table .pc-crit-blank{background:#fbfaf8}
+.pc-auto-note{margin:6px 0 0}
+.pc-auto-note .pc-link{font-size:inherit}
 </style>
 <script>window.__MB.PodcastTheme = 'ok';</script>

@@ -37,7 +37,7 @@
 // ============================================================================
 window.__MB = window.__MB || {};
 var PC = window.PC = {
-  BUILD: '2026-11-06a',
+  BUILD: '2026-11-25d',
   boot: null,
   state: { role: 'student', view: 'loading', classId: '', as: '', asName: '', week: 0, step: '', itemKey: '' },
   views: {},
@@ -173,6 +173,15 @@ PC.render = function () {
   if (!v) { app.innerHTML = '<section class="pc-card"><p>Loading…</p></section>'; return; }
   try { v(app); } catch (e) { console.error(e); app.innerHTML = '<section class="pc-card pc-error"><h2>Something went wrong on this page.</h2><p>' + PC.esc(e.message) + '</p><p><button class="pc-btn" onclick="location.reload()">Reload</button></p></section>'; }
 };
+// A focus mode stops the page scrolling only while it is on screen; a lock left behind by a page that
+// was replaced (Back, Next, a re-draw) is lifted here (2026-11-18).
+PC.unlockScroll = function () {
+  var b = document.body; if (!b) return;
+  if (b.classList.contains('pc-focus-on') && !document.querySelector('.pc-write-wrap.is-focus')) b.classList.remove('pc-focus-on');
+  if (b.classList.contains('pc-focus-grading')) { var o = document.querySelector('.pc-focus-overlay'); if (!o || o.hidden) b.classList.remove('pc-focus-grading'); }
+};
+(function () { var r = PC.render; PC.render = function () { var out = r.apply(this, arguments); PC.unlockScroll(); return out; }; })();
+setInterval(function () { PC.unlockScroll(); }, 1000);
 PC.fail = function (el, err) {
   var msg = err && err.message ? err.message : String(err);
   if (el) el.innerHTML = '<section class="pc-card pc-error" role="alert"><h2>That didn’t load.</h2><p>' + PC.esc(msg) + '</p><p><button type="button" class="pc-btn" data-act="reloadView">Try again</button></p></section>';
@@ -214,7 +223,24 @@ document.addEventListener('click', function (e) {
 });
 
 // ---------- start ----------
+/** The page's own address parameters (?showcase=…). In the Apps Script frame only google.script.url knows them. */
+PC.urlParams = function (cb) {
+  try { if (window.google && google.script && google.script.url && google.script.url.getLocation) { google.script.url.getLocation(function (loc) { cb((loc && loc.parameter) || {}); }); return; } } catch (e) {}
+  var o = {}; try { new URLSearchParams(location.search).forEach(function (v, k) { o[k] = v; }); } catch (e) {} cb(o);
+};
 PC.start = function () {
+  PC.urlParams(function (p) {
+    // Showcase link (2026-11-19a): a read-only page for colleagues. No role, no class, no top bar.
+    if (p && p.showcase && PC.views.showcase) {
+      PC.state.view = 'showcase'; PC.state.showcase = String(p.showcase);
+      try { document.body.setAttribute('data-view', 'showcase'); } catch (e) {}
+      PC.views.showcase(PC.byId('app'));
+      return;
+    }
+    PC.startApp();
+  });
+};
+PC.startApp = function () {
   PC.rpc('getBootstrap', {}, { retry: true }).then(function (b) {
     PC.boot = b;
     if (b.needsSetup) { PC.byId('app').innerHTML = '<section class="pc-card"><h1>Podcast Studio isn’t set up yet</h1><p>In the Apps Script editor, run <b>setupPodcastStudio</b> once while signed in with your school account, then reload this page.</p></section>'; return; }
@@ -244,6 +270,7 @@ window.__MB.Index = 'ok';
 <?!= include_('SaveGuard'); ?>
 <?!= include_('Student'); ?>
 <?!= include_('Teacher'); ?>
+<?!= include_('ShareWindow'); ?>
 <?!= include_('Marking'); ?>
 <?!= include_('PodcastTheme'); ?>
 <script>

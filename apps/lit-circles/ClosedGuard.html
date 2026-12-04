@@ -1,0 +1,71 @@
+<script>
+// ClosedGuard -- "Closed to new work" on the page (2026-11-12, from the Marking Inbox).
+// The SERVER is what stops the work: every student write is refused while the class is closed
+// (the app's Closing.js). This file only makes the page say so and stop inviting typing:
+// student:  a banner, and every writing box, choice and checkbox becomes read-only;
+// teacher:  a banner naming the classes that are closed (they switch it in the Marking Inbox).
+// Same file in every app. Presentation only: it never saves anything.
+(function () {
+  if (window.__closedGuard) return; window.__closedGuard = true;
+  var state = null, observer = null;
+  function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>\x22\x27]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '\x22': '&quot;', "'": '&#39;' }[c]; }); }
+  function day(iso) { var d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); }
+  function style() {
+    if (document.getElementById('cgStyle')) return;
+    var s = el('style'); s.id = 'cgStyle';
+    s.textContent = '.cg-bar{position:relative;z-index:50;display:block;margin:0;padding:10px 16px;background:#6b1f1f;color:#fff;font:500 15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;text-align:center}' +
+      '.cg-bar b{font-weight:700}.cg-bar.is-teacher{background:#5a3d10}' +
+      '.cg-locked{cursor:not-allowed!important;opacity:.85}';
+    document.head.appendChild(s);
+  }
+  function banner(html, teacher) {
+    style();
+    var old = document.getElementById('cgBar'); if (old) old.remove();
+    var b = el('div', 'cg-bar' + (teacher ? ' is-teacher' : ''), html); b.id = 'cgBar'; b.setAttribute('role', 'status');
+    document.body.insertBefore(b, document.body.firstChild);
+  }
+  var WRITABLE = 'textarea, input[type=text], input[type=number], input[type=url], input[type=email], input[type=date], input[type=time], input[type=radio], input[type=checkbox], input[type=range], input[type=file], input:not([type]), [contenteditable=""], [contenteditable="true"]';
+  function lockAll() {
+    document.querySelectorAll(WRITABLE).forEach(function (x) {
+      if (x.closest('[data-closed-ok], header, nav, .cg-bar') || x.dataset.cgLocked || x.disabled || x.readOnly) return;
+      if (/search|find/i.test((x.getAttribute('placeholder') || '') + ' ' + (x.getAttribute('aria-label') || '') + ' ' + (x.id || '') + ' ' + (x.type || ''))) return;
+      x.dataset.cgLocked = '1'; x.classList.add('cg-locked');
+      if (x.isContentEditable) x.setAttribute('contenteditable', 'false');
+      else if (/^(radio|checkbox|range|file)$/.test(x.type)) x.disabled = true;
+      else x.readOnly = true;
+      x.title = 'Your teacher has closed this unit to new work.';
+    });
+  }
+  function unlockAll() {
+    if (observer) { observer.disconnect(); observer = null; }
+    document.querySelectorAll('[data-cg-locked]').forEach(function (x) {
+      delete x.dataset.cgLocked; x.classList.remove('cg-locked'); x.removeAttribute('title');
+      if (x.getAttribute('contenteditable') === 'false') x.setAttribute('contenteditable', 'true');
+      else if (/^(radio|checkbox|range|file)$/.test(x.type)) x.disabled = false;
+      else x.readOnly = false;
+    });
+    var old = document.getElementById('cgBar'); if (old) old.remove();
+  }
+  function apply(r) {
+    var was = state && state.closed;
+    state = r || {};
+    if (was && !state.closed) unlockAll();
+    if (!state.closed && !(state.teacherClosed && state.teacherClosed.length)) { var b = document.getElementById('cgBar'); if (b) b.remove(); }
+    if (state.closed) {
+      banner('<b>Your teacher has closed this unit to new work.</b> You can still read your work and your teacher’s feedback, but nothing new can be saved or turned in. Nothing has been deleted.', false);
+      lockAll();
+      if (!observer && window.MutationObserver) { observer = new MutationObserver(function () { lockAll(); }); observer.observe(document.body, { childList: true, subtree: true }); }
+    } else if (state.teacherClosed && state.teacherClosed.length) {
+      banner('<b>Closed to new work:</b> ' + state.teacherClosed.map(function (c) { return esc(c.name) + (c.at ? ' (since ' + esc(day(c.at)) + ')' : ''); }).join(', ') + '. Students can read their work but can’t change or turn in anything. Switch it back on in the Marking Inbox.', true);
+    }
+  }
+  function ask() {
+    try { google.script.run.withSuccessHandler(apply).withFailureHandler(function () {}).getClosedToWork(); } catch (e) {}
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ask); else ask();
+  // Re-check when the tab comes back, so a class opened or closed while the page was in the background shows.
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') ask(); });
+  window.__MB = window.__MB || {}; window.__MB.ClosedGuard = 'ok';
+})();
+</script>
